@@ -1,606 +1,1199 @@
 'use client'
 
-import React, { useState } from 'react'
-import { StepNumber, BusinessType, StyleTheme, ActiveBranch, Dish, DirectEditState } from './types'
-import { DishIllustration } from './DishIllustration'
+import React, { useEffect, useState } from 'react'
 import {
-  Lock,
-  Sparkles,
-  Smartphone,
-  Monitor,
-  MousePointer2,
-  ExternalLink,
-  MessageCircle,
+  ActiveBranch,
+  BranchSiteState,
+  BusinessType,
+  CatalogItem,
+  DeviceViewport,
+  PreviewMode,
+  SectionKey,
+  SelectedElementKey,
+  StepNumber
+} from './types'
+import {
+  ACCENT_SWATCHES,
+  RUBRO_TEMPLATES,
+  STYLE_THEME_PRESETS
+} from './rubroConfig'
+import { CatalogIllustration } from './CatalogIllustration'
+import { OrderWhatsAppModal } from './OrderWhatsAppModal'
+import {
+  buildWhatsAppUrl,
+  formatPEN,
+  formatWhatsAppDisplay,
+  sortAndGroupCatalog
+} from './utils'
+import {
+  ArrowDown,
+  ArrowUp,
   Check,
-  Star,
+  EyeOff,
+  GitBranch,
+  Lock,
   Maximize2,
-  Palette,
+  MessageCircle,
+  Monitor,
+  Pencil,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Star,
   Wand2
 } from 'lucide-react'
 
 interface RightLivePreviewProps {
   currentStep: StepNumber
   businessType: BusinessType | null
-  styleTheme: StyleTheme
   activeBranch: ActiveBranch
-  dishes: Dish[]
-  selectedDomain: string
+  hasAlternativeBranch: boolean
+  activeBranchState: BranchSiteState
+  principalBranch: BranchSiteState
+  alternativeBranch: BranchSiteState | null
+  fullDomain: string
   isPublished: boolean
-  directEditState: DirectEditState
-  onDirectEditUpdate: (updates: Partial<DirectEditState>) => void
-  onCycleAITitle: () => void
-  onToggleHighlightDish: (dishId: string) => void
+  deviceView: DeviceViewport
+  previewMode: PreviewMode
+  selectedElement: SelectedElementKey | null
+  compareLayout: 'split' | 'single'
+  lastEditedTarget: SelectedElementKey | null
+  lastEditedTick: number
+  onSetDeviceView: (view: DeviceViewport) => void
+  onTogglePreviewMode: (mode: PreviewMode) => void
+  onSelectElement: (el: SelectedElementKey | null) => void
+  onDirectUpdate: (updates: Partial<BranchSiteState>, target?: SelectedElementKey) => void
+  onToggleFeaturedItem: (itemId: string) => void
   onSwitchBranch: (branch: ActiveBranch) => void
+  onGoToStep: (step: StepNumber) => void
 }
 
 export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
   currentStep,
   businessType,
-  styleTheme,
   activeBranch,
-  dishes,
-  selectedDomain,
+  hasAlternativeBranch,
+  activeBranchState,
+  principalBranch,
+  alternativeBranch,
+  fullDomain,
   isPublished,
-  directEditState,
-  onDirectEditUpdate,
-  onCycleAITitle,
-  onToggleHighlightDish,
-  onSwitchBranch
+  deviceView,
+  previewMode,
+  selectedElement,
+  compareLayout,
+  lastEditedTarget,
+  lastEditedTick,
+  onSetDeviceView,
+  onTogglePreviewMode,
+  onSelectElement,
+  onDirectUpdate,
+  onToggleFeaturedItem,
+  onSwitchBranch,
+  onGoToStep
 }) => {
-  const [deviceView, setDeviceView] = useState<'desktop' | 'mobile'>('desktop')
-  const [hoveredElement, setHoveredElement] = useState<'title' | 'button' | 'dish' | null>(null)
-  const [activeDishEditId, setActiveDishEditId] = useState<string | null>(null)
-  const [viewModeStep7, setViewModeStep7] = useState<'single' | 'split'>('single')
+  const [hoveredElement, setHoveredElement] = useState<SelectedElementKey | null>(null)
+  const [inlineEditingKey, setInlineEditingKey] = useState<SelectedElementKey | null>(null)
+  const [inlineDraft, setInlineDraft] = useState<string>('')
+  const [showAIVariationsFor, setShowAIVariationsFor] = useState<SelectedElementKey | null>(null)
+  const [activeCategoryFilter, setActiveCategoryFilter] = useState<string>('Todos')
+  const [orderModalItem, setOrderModalItem] = useState<CatalogItem | null>(null)
+  const [showPulseBadge, setShowPulseBadge] = useState<boolean>(false)
 
-  // Derive active styling
-  // In step 6, always rustic. In step 7, depends on activeBranch. In step 2, depends on styleTheme.
-  const isRustic =
-    currentStep === 6 ||
-    (currentStep === 7 && activeBranch === 'rustica') ||
-    (currentStep === 2 && styleTheme === 'rustico')
+  useEffect(() => {
+    if (!lastEditedTarget || lastEditedTick === 0) return
+    setShowPulseBadge(true)
+    const timer = setTimeout(() => setShowPulseBadge(false), 1500)
+    return () => clearTimeout(timer)
+  }, [lastEditedTarget, lastEditedTick])
 
-  const isUrban = currentStep === 2 && styleTheme === 'urbano'
+  const resolvedType: BusinessType = businessType || 'restaurante'
+  const tpl = RUBRO_TEMPLATES[resolvedType]
 
-  // Header Title
-  const previewTitle =
-    currentStep === 4 ? 'Previsualización final' :
-    currentStep === 7 ? 'Versión final consolidada' :
-    'Previsualización en vivo'
+  const isSplitCompare =
+    currentStep === 6 && compareLayout === 'split' && hasAlternativeBranch && alternativeBranch
 
-  // URL Display
-  const currentUrl =
-    currentStep === 1
-      ? 'tu-negocio.pe'
-      : currentStep === 2 || currentStep === 3
-      ? 'mirestaurante.pe'
-      : currentStep === 6
-      ? `${selectedDomain} · borrador rústico`
-      : selectedDomain
+  const isEditInteractive = previewMode === 'edit' && !isSplitCompare && (currentStep >= 4 || selectedElement !== null)
 
-  return (
-    <div className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-xs flex flex-col justify-between h-full">
-      {/* PREVIEW TOP BAR */}
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-        <div className="flex items-center gap-2">
-          <h2 className="text-sm font-bold text-slate-800">{previewTitle}</h2>
-          {/* Device viewport switch */}
-          <div className="hidden sm:flex items-center bg-slate-100 rounded-lg p-0.5 border border-slate-200 text-xs">
-            <button
-              onClick={() => setDeviceView('desktop')}
-              className={`p-1 rounded ${deviceView === 'desktop' ? 'bg-white shadow-xs text-slate-800' : 'text-slate-500'}`}
-              title="Vista de Computadora"
-            >
-              <Monitor className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={() => setDeviceView('mobile')}
-              className={`p-1 rounded ${deviceView === 'mobile' ? 'bg-white shadow-xs text-slate-800' : 'text-slate-500'}`}
-              title="Vista Móvil"
-            >
-              <Smartphone className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
+  const activeToolbarTarget = isEditInteractive ? selectedElement || hoveredElement : null
 
-        {/* Live Status Badge */}
-        <div>
-          {currentStep === 1 && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200">
-              <span className="w-2 h-2 rounded-full border border-slate-400" />
-              En espera
-            </span>
-          )}
-          {currentStep === 2 && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-300 animate-pulse">
-              <span className="w-2 h-2 rounded-full bg-emerald-500" />
-              Aplicando estilo...
-            </span>
-          )}
-          {currentStep === 3 && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-300 animate-pulse">
-              <span className="w-2 h-2 rounded-full bg-emerald-500" />
-              Construyendo...
-            </span>
-          )}
-          {currentStep === 4 && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-300">
-              <span className="w-2 h-2 rounded-full bg-emerald-500" />
-              Lista para lanzar
-            </span>
-          )}
-          {currentStep === 5 && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-300 animate-pulse">
-              <span className="w-2 h-2 rounded-full bg-emerald-500" />
-              Editando en directo
-            </span>
-          )}
-          {currentStep === 6 && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-900 border border-amber-300">
-              <span className="w-2 h-2 rounded-full bg-amber-500" />
-              Rama Rústica · en tiempo real
-            </span>
-          )}
-          {currentStep === 7 && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-300">
-              <span className="w-2 h-2 rounded-full bg-emerald-500" />
-              Lista para lanzar
-            </span>
-          )}
-        </div>
-      </div>
+  const startInlineEdit = (key: SelectedElementKey, initialText: string) => {
+    onSelectElement(key)
+    setInlineEditingKey(key)
+    setInlineDraft(initialText)
+    setShowAIVariationsFor(null)
+  }
 
-      {/* SIMULATED BROWSER WINDOW */}
+  const commitInlineEdit = (key: SelectedElementKey) => {
+    const trimmed = inlineDraft
+    if (key === 'brand') {
+      onDirectUpdate({ businessName: trimmed }, 'brand')
+    } else if (key === 'heroTitle') {
+      onDirectUpdate({ heroTitle: trimmed }, 'heroTitle')
+    } else if (key === 'heroSubtitle') {
+      onDirectUpdate({ heroSubtitle: trimmed, slogan: trimmed }, 'heroSubtitle')
+    } else if (key === 'ctaButton') {
+      onDirectUpdate({ buttonText: trimmed }, 'ctaButton')
+    }
+    setInlineEditingKey(null)
+  }
+
+  const cycleSize = (target: SelectedElementKey) => {
+    const order: ('compact' | 'normal' | 'large')[] = ['compact', 'normal', 'large']
+    const nextIdx = (order.indexOf(activeBranchState.cardSize) + 1) % order.length
+    const nextCard = order[nextIdx]
+    const nextFont = nextCard === 'compact' ? 'sm' : nextCard === 'large' ? 'lg' : 'md'
+    onDirectUpdate({ cardSize: nextCard, fontSize: nextFont }, target)
+  }
+
+  const cycleColor = (target: SelectedElementKey) => {
+    const idx = ACCENT_SWATCHES.findIndex((s) => s.color === activeBranchState.buttonBgColor)
+    const nextColor = ACCENT_SWATCHES[(idx + 1) % ACCENT_SWATCHES.length].color
+    onDirectUpdate({ buttonBgColor: nextColor, accentColor: nextColor }, target)
+  }
+
+  const hideSection = (sec: SectionKey) => {
+    if (activeBranchState.hiddenSections.includes(sec)) return
+    onDirectUpdate(
+      { hiddenSections: [...activeBranchState.hiddenSections, sec] },
+      sec === 'catalog' ? 'catalogSection' : sec === 'contact' ? 'contactSection' : 'heroTitle'
+    )
+    onSelectElement(null)
+  }
+
+  const moveSection = (sec: SectionKey, dir: 'up' | 'down') => {
+    const order = [...activeBranchState.sectionOrder]
+    const idx = order.indexOf(sec)
+    if (idx === -1) return
+    const targetIdx = dir === 'up' ? idx - 1 : idx + 1
+    if (targetIdx < 0 || targetIdx >= order.length) return
+    const [moved] = order.splice(idx, 1)
+    order.splice(targetIdx, 0, moved)
+    onDirectUpdate(
+      { sectionOrder: order },
+      sec === 'catalog' ? 'catalogSection' : sec === 'contact' ? 'contactSection' : 'heroTitle'
+    )
+  }
+
+  const getVariationsForTarget = (target: SelectedElementKey): string[] => {
+    if (target === 'brand') return tpl.aiVariations.brandTag
+    if (target === 'heroSubtitle') return tpl.aiVariations.heroSubtitle
+    if (target === 'ctaButton') return tpl.aiVariations.ctaButton
+    return tpl.aiVariations.heroTitle
+  }
+
+  const renderFloatingToolbar = (
+    target: SelectedElementKey,
+    label: string,
+    currentText?: string,
+    sectionForBlock?: SectionKey
+  ) => {
+    if (!isEditInteractive || activeToolbarTarget !== target || inlineEditingKey === target) {
+      return null
+    }
+
+    const variations = getVariationsForTarget(target)
+
+    return (
       <div
-        className={`mx-auto w-full transition-all duration-300 rounded-2xl border-2 overflow-hidden shadow-sm flex flex-col bg-slate-50 ${
-          deviceView === 'mobile' ? 'max-w-xs ring-8 ring-slate-800' : 'w-full'
-        } ${isRustic ? 'border-amber-700/30' : 'border-slate-200'}`}
+        onClick={(e) => e.stopPropagation()}
+        className="absolute -top-11 left-1/2 -translate-x-1/2 bg-slate-950 text-white text-[11px] font-bold px-2.5 py-1.5 rounded-xl shadow-xl flex items-center gap-2 z-30 whitespace-nowrap animate-fadeIn border border-slate-700"
       >
-        {/* Browser Top Navigation Bar */}
-        <div className="bg-slate-100/90 border-b border-slate-200 px-4 py-2 flex items-center justify-between gap-2 shrink-0">
-          {/* 3 browser dots */}
-          <div className="flex items-center gap-1.5">
-            <div className="w-3 h-3 rounded-full bg-rose-400" />
-            <div className="w-3 h-3 rounded-full bg-amber-400" />
-            <div className="w-3 h-3 rounded-full bg-emerald-400" />
-          </div>
+        <span className="bg-blue-600 px-1.5 py-0.5 rounded text-[10px]">{label}</span>
 
-          {/* URL Pill */}
-          <div className="flex-1 max-w-xs mx-auto flex items-center justify-center gap-1.5 px-3 py-1 bg-white rounded-full border border-slate-200 text-xs font-semibold text-slate-700 shadow-2xs truncate">
-            <Lock className="w-3 h-3 text-emerald-600 shrink-0" />
-            <span className="truncate">{currentUrl}</span>
-          </div>
+        {typeof currentText === 'string' && (
+          <button
+            type="button"
+            onClick={() => startInlineEdit(target, currentText)}
+            className="hover:text-amber-300 flex items-center gap-1 cursor-pointer"
+          >
+            <Pencil className="w-3 h-3" /> Editar
+          </button>
+        )}
 
-          <div className="w-8" />
-        </div>
+        <button
+          type="button"
+          onClick={() => cycleColor(target)}
+          className="hover:text-amber-300 flex items-center gap-1 cursor-pointer"
+        >
+          <span
+            className="w-2.5 h-2.5 rounded-full border border-white inline-block"
+            style={{ backgroundColor: activeBranchState.buttonBgColor }}
+          />
+          Color
+        </button>
 
-        {/* BROWSER CONTENT CANVAS */}
-        <div className="min-h-[460px] max-h-[580px] overflow-y-auto flex flex-col justify-between bg-white">
-          {/* STEP 1: WAITING STATE */}
-          {currentStep === 1 && !businessType && (
-            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center min-h-[380px]">
-              <div className="w-full max-w-sm border-2 border-dashed border-slate-300 rounded-2xl p-8 flex flex-col items-center justify-center gap-3 bg-slate-50/50">
-                <Sparkles className="w-8 h-8 text-amber-500 animate-bounce" />
-                <p className="text-sm font-bold text-slate-700 max-w-xs">
-                  Selecciona una categoría para ver la magia de la IA
-                </p>
-                <span className="text-xs text-slate-400">
-                  La estructura se armará automáticamente
-                </span>
+        <button
+          type="button"
+          onClick={() => cycleSize(target)}
+          className="hover:text-amber-300 flex items-center gap-1 cursor-pointer"
+        >
+          <Maximize2 className="w-3 h-3" /> Tamaño
+        </button>
+
+        {(target === 'brand' ||
+          target === 'heroTitle' ||
+          target === 'heroSubtitle' ||
+          target === 'ctaButton') && (
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() =>
+                setShowAIVariationsFor((prev) => (prev === target ? null : target))
+              }
+              className="text-amber-300 hover:text-amber-200 flex items-center gap-1 cursor-pointer"
+            >
+              <Wand2 className="w-3 h-3" /> Variación IA
+            </button>
+
+            {showAIVariationsFor === target && (
+              <div className="absolute top-7 right-0 w-60 bg-slate-900 border border-slate-700 rounded-xl p-1.5 shadow-2xl space-y-1 z-40 text-left whitespace-normal">
+                <div className="text-[10px] text-slate-400 px-2 py-0.5">
+                  3 alternativas para {tpl.shortLabel}:
+                </div>
+                {variations.map((v, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => {
+                      if (target === 'brand') onDirectUpdate({ businessName: v }, 'brand')
+                      if (target === 'heroTitle') onDirectUpdate({ heroTitle: v }, 'heroTitle')
+                      if (target === 'heroSubtitle')
+                        onDirectUpdate({ heroSubtitle: v, slogan: v }, 'heroSubtitle')
+                      if (target === 'ctaButton') onDirectUpdate({ buttonText: v }, 'ctaButton')
+                      setShowAIVariationsFor(null)
+                    }}
+                    className="w-full text-left px-2 py-1.5 rounded-lg text-[11px] font-medium text-white hover:bg-violet-600 transition cursor-pointer"
+                  >
+                    {v}
+                  </button>
+                ))}
               </div>
+            )}
+          </div>
+        )}
+
+        {sectionForBlock && (
+          <>
+            <button
+              type="button"
+              onClick={() => moveSection(sectionForBlock, 'up')}
+              className="hover:text-amber-300 p-0.5 cursor-pointer"
+              title="Subir bloque"
+            >
+              <ArrowUp className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => moveSection(sectionForBlock, 'down')}
+              className="hover:text-amber-300 p-0.5 cursor-pointer"
+              title="Bajar bloque"
+            >
+              <ArrowDown className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => hideSection(sectionForBlock)}
+              className="hover:text-rose-300 flex items-center gap-0.5 cursor-pointer"
+              title="Ocultar bloque"
+            >
+              <EyeOff className="w-3 h-3" />
+            </button>
+          </>
+        )}
+      </div>
+    )
+  }
+
+  const renderPulseFeedback = (target: SelectedElementKey) => {
+    if (!showPulseBadge || lastEditedTarget !== target) return null
+    return (
+      <span className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold shadow-sm animate-fadeIn align-middle">
+        <Check className="w-2.5 h-2.5 stroke-[3]" /> Aplicado
+      </span>
+    )
+  }
+
+  // Shared Site Renderer (used both for Main Preview and Split Side-by-Side Comparison!)
+  const renderSiteBody = (
+    site: BranchSiteState,
+    options: { interactiveEdit: boolean; compactSplit?: boolean }
+  ) => {
+    const isRustic = site.styleTheme === 'rustico'
+    const isUrban = site.styleTheme === 'urbano'
+    const fontClass =
+      site.fontFamily === 'serif'
+        ? 'font-serif'
+        : site.fontFamily === 'display'
+        ? 'font-sans tracking-tight'
+        : 'font-sans'
+
+    const titleSizeClass =
+      options.compactSplit
+        ? 'text-base'
+        : site.fontSize === 'lg'
+        ? 'text-2xl sm:text-3xl'
+        : site.fontSize === 'sm'
+        ? 'text-lg sm:text-xl'
+        : 'text-xl sm:text-2xl'
+
+    const { groups } = sortAndGroupCatalog(site.items, tpl.defaultCategories)
+    const visibleGroups =
+      !options.compactSplit && activeCategoryFilter !== 'Todos'
+        ? groups.filter((g) => g.category === activeCategoryFilter)
+        : groups
+
+    const accentBg = site.buttonBgColor || STYLE_THEME_PRESETS[site.styleTheme].buttonBgColor
+    const isLightButton = accentBg.toLowerCase() === '#eab308' || accentBg.toLowerCase() === '#facc15'
+
+    return (
+      <div
+        className={`flex-1 flex flex-col transition-all duration-300 ${fontClass} ${
+          isRustic
+            ? 'bg-[#fdfbf7] text-amber-950'
+            : isUrban
+            ? 'bg-slate-950 text-white'
+            : 'bg-white text-slate-900'
+        }`}
+        onClick={() => {
+          if (options.interactiveEdit) {
+            onSelectElement(null)
+            setShowAIVariationsFor(null)
+          }
+        }}
+      >
+        {/* Site Navbar */}
+        <div
+          className={`px-4 py-3 border-b flex items-center justify-between gap-2 ${
+            isRustic
+              ? 'bg-[#9a3412] text-amber-50 border-amber-900'
+              : isUrban
+              ? 'bg-slate-900 border-slate-800 text-white'
+              : 'bg-white border-slate-200 text-slate-900'
+          }`}
+        >
+          <div
+            onMouseEnter={() => options.interactiveEdit && setHoveredElement('brand')}
+            onMouseLeave={() => options.interactiveEdit && setHoveredElement(null)}
+            onClick={(e) => {
+              if (!options.interactiveEdit) return
+              e.stopPropagation()
+              onSelectElement('brand')
+            }}
+            className={`relative rounded-lg px-1.5 py-0.5 transition ${
+              options.interactiveEdit
+                ? 'cursor-pointer hover:ring-2 hover:ring-blue-400'
+                : ''
+            } ${
+              options.interactiveEdit && selectedElement === 'brand'
+                ? 'ring-2 ring-blue-500 bg-blue-500/10'
+                : ''
+            } ${lastEditedTarget === 'brand' && showPulseBadge ? 'animate-edit-pulse' : ''}`}
+          >
+            {options.interactiveEdit &&
+              renderFloatingToolbar('brand', 'Logo / Nombre', site.businessName)}
+
+            {options.interactiveEdit && inlineEditingKey === 'brand' ? (
+              <input
+                type="text"
+                autoFocus
+                value={inlineDraft}
+                onChange={(e) => setInlineDraft(e.target.value)}
+                onBlur={() => commitInlineEdit('brand')}
+                onKeyDown={(e) => e.key === 'Enter' && commitInlineEdit('brand')}
+                className="px-2 py-0.5 text-sm font-black bg-white text-slate-900 rounded border border-blue-500 focus:outline-none w-40"
+              />
+            ) : (
+              <span
+                className={`font-black text-sm tracking-wide ${
+                  isRustic
+                    ? 'text-amber-100 font-serif'
+                    : isUrban
+                    ? 'text-yellow-400 italic uppercase tracking-wider'
+                    : 'text-violet-800'
+                }`}
+              >
+                {site.businessName || tpl.defaultBusinessName}
+              </span>
+            )}
+            {options.interactiveEdit && renderPulseFeedback('brand')}
+          </div>
+
+          {!options.compactSplit && deviceView === 'desktop' && (
+            <div className="hidden sm:flex items-center gap-3 text-[11px] font-semibold opacity-85">
+              <span>Inicio</span>
+              <span>{tpl.terms.catalogTitle}</span>
+              <span>WhatsApp</span>
             </div>
           )}
+        </div>
 
-          {/* BASE RESTAURANT SITE PREVIEW (Steps 1 selected, 2, 3, 4, 5, 6, 7) */}
-          {(currentStep > 1 || (currentStep === 1 && businessType === 'restaurante')) && (
-            <div
-              className={`flex-1 transition-all duration-300 flex flex-col ${
-                isRustic
-                  ? 'font-serif bg-[#fdfbf7]'
-                  : isUrban
-                  ? 'font-sans bg-slate-950 text-white'
-                  : 'font-sans bg-white'
-              }`}
-            >
-              {/* Site Header / Navbar */}
-              <div
-                className={`px-5 py-3 border-b flex items-center justify-between transition-colors ${
-                  isRustic
-                    ? 'bg-[#9a3412] text-amber-50 border-amber-900'
-                    : isUrban
-                    ? 'bg-slate-900 border-slate-800 text-white'
-                    : 'bg-white border-slate-100 text-slate-800'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`font-black text-sm tracking-wide ${
-                      isRustic
-                        ? 'text-amber-100 font-serif'
-                        : isUrban
-                        ? 'text-yellow-400 font-black italic tracking-widest'
-                        : 'text-violet-700 font-sans'
-                    }`}
-                  >
-                    {currentStep === 2 && !businessType ? 'TU RESTAURANTE' : 'SABOR LIMEÑO'}
-                  </span>
-                </div>
-                <div className="hidden sm:flex items-center gap-3 text-xs font-semibold opacity-90">
-                  <span>Inicio</span>
-                  <span>Menú</span>
-                  <span>Reservas</span>
-                  <span>Contacto</span>
-                </div>
-              </div>
+        {/* Ordered Sections */}
+        {site.sectionOrder.map((sectionKey) => {
+          if (site.hiddenSections.includes(sectionKey)) return null
 
-              {/* HERO BANNER SECTION */}
+          // HERO SECTION
+          if (sectionKey === 'hero') {
+            return (
               <div
-                className={`px-5 py-6 sm:py-8 text-center transition-all ${
+                key="hero"
+                className={`px-4 sm:px-5 ${options.compactSplit ? 'py-4' : 'py-6'} text-center transition-all ${
                   isRustic
-                    ? 'bg-gradient-to-b from-[#9a3412] to-[#7c2d12] text-amber-50 shadow-inner'
+                    ? 'bg-gradient-to-b from-[#9a3412] to-[#7c2d12] text-amber-50'
                     : isUrban
                     ? 'bg-slate-900 text-white border-b border-slate-800'
-                    : 'bg-violet-50/70 border-b border-violet-100 text-slate-900'
+                    : 'bg-violet-50/75 border-b border-violet-100 text-slate-900'
                 }`}
               >
-                {/* HERO TITLE (Interactive in Step 5!) */}
+                {/* Hero Title */}
                 <div
-                  onMouseEnter={() => currentStep === 5 && setHoveredElement('title')}
-                  onMouseLeave={() => currentStep === 5 && setHoveredElement(null)}
-                  className={`relative inline-block px-3 py-1 rounded-xl transition-all ${
-                    currentStep === 5 ? 'cursor-pointer hover:ring-2 hover:ring-blue-500 hover:bg-blue-50/50' : ''
+                  onMouseEnter={() => options.interactiveEdit && setHoveredElement('heroTitle')}
+                  onMouseLeave={() => options.interactiveEdit && setHoveredElement(null)}
+                  onClick={(e) => {
+                    if (!options.interactiveEdit) return
+                    e.stopPropagation()
+                    onSelectElement('heroTitle')
+                  }}
+                  className={`relative inline-block px-2 py-1 rounded-xl transition ${
+                    options.interactiveEdit
+                      ? 'cursor-pointer hover:ring-2 hover:ring-blue-400'
+                      : ''
+                  } ${
+                    options.interactiveEdit && selectedElement === 'heroTitle'
+                      ? 'ring-2 ring-blue-500'
+                      : ''
+                  } ${lastEditedTarget === 'heroTitle' && showPulseBadge ? 'animate-edit-pulse' : ''}`}
+                >
+                  {options.interactiveEdit &&
+                    renderFloatingToolbar('heroTitle', 'Título', site.heroTitle, 'hero')}
+
+                  {options.interactiveEdit && inlineEditingKey === 'heroTitle' ? (
+                    <input
+                      type="text"
+                      autoFocus
+                      value={inlineDraft}
+                      onChange={(e) => setInlineDraft(e.target.value)}
+                      onBlur={() => commitInlineEdit('heroTitle')}
+                      onKeyDown={(e) => e.key === 'Enter' && commitInlineEdit('heroTitle')}
+                      className="px-2.5 py-1 text-base font-black bg-white text-slate-900 rounded-lg border border-blue-500 focus:outline-none w-64 text-center"
+                    />
+                  ) : (
+                    <h1
+                      className={`font-black leading-tight ${titleSizeClass} ${
+                        isRustic
+                          ? 'text-amber-50'
+                          : isUrban
+                          ? 'text-yellow-400 uppercase italic'
+                          : 'text-slate-900'
+                      }`}
+                    >
+                      {site.heroTitle || tpl.defaultHeroTitle}
+                    </h1>
+                  )}
+                  {options.interactiveEdit && renderPulseFeedback('heroTitle')}
+                </div>
+
+                {/* Subtitle / Slogan */}
+                <div
+                  onMouseEnter={() => options.interactiveEdit && setHoveredElement('heroSubtitle')}
+                  onMouseLeave={() => options.interactiveEdit && setHoveredElement(null)}
+                  onClick={(e) => {
+                    if (!options.interactiveEdit) return
+                    e.stopPropagation()
+                    onSelectElement('heroSubtitle')
+                  }}
+                  className={`relative mt-1.5 max-w-md mx-auto px-2 py-0.5 rounded-lg transition ${
+                    options.interactiveEdit
+                      ? 'cursor-pointer hover:ring-2 hover:ring-blue-400'
+                      : ''
+                  } ${
+                    options.interactiveEdit && selectedElement === 'heroSubtitle'
+                      ? 'ring-2 ring-blue-500'
+                      : ''
+                  } ${
+                    lastEditedTarget === 'heroSubtitle' && showPulseBadge ? 'animate-edit-pulse' : ''
                   }`}
                 >
-                  {/* Floating Context Toolbar in Step 5 */}
-                  {currentStep === 5 && hoveredElement === 'title' && (
-                    <div className="absolute -top-10 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shadow-xl flex items-center gap-2.5 z-20 whitespace-nowrap animate-fadeIn">
-                      <span className="bg-blue-600 px-1.5 py-0.5 rounded text-[10px]">Título</span>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          onDirectEditUpdate({
-                            heroSubtitle: 'La sazón de antaño con toque gourmet de hoy'
-                          })
-                        }}
-                        className="hover:text-amber-300 flex items-center gap-1"
-                      >
-                        <Palette className="w-3 h-3" /> Cambiar Color
-                      </button>
-                      <span className="text-slate-600">|</span>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          onDirectEditUpdate({
-                            cardSize: directEditState.cardSize === 'large' ? 'normal' : 'large'
-                          })
-                        }}
-                        className="hover:text-amber-300 flex items-center gap-1"
-                      >
-                        <Maximize2 className="w-3 h-3" /> Agrandar
-                      </button>
-                      <span className="text-slate-600">|</span>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          onCycleAITitle()
-                        }}
-                        className="text-amber-300 hover:text-amber-200 flex items-center gap-1"
-                      >
-                        <Wand2 className="w-3 h-3" /> Variación IA
-                      </button>
-                    </div>
-                  )}
+                  {options.interactiveEdit &&
+                    renderFloatingToolbar('heroSubtitle', 'Subtítulo', site.heroSubtitle)}
 
-                  <h1
-                    className={`font-black tracking-tight ${
-                      directEditState.cardSize === 'large' ? 'text-2xl sm:text-3xl' : 'text-xl sm:text-2xl'
-                    } ${
-                      isRustic
-                        ? 'font-serif text-amber-50 drop-shadow-xs'
-                        : isUrban
-                        ? 'font-sans italic uppercase text-yellow-400'
-                        : 'font-sans text-slate-900'
-                    }`}
-                  >
-                    {currentStep === 2
-                      ? 'Título principal de tu restaurante'
-                      : isRustic
-                      ? 'Cocina peruana, sabor de casa'
-                      : directEditState.heroTitle}
-                  </h1>
-
-                  {/* Cursor Indicator in Step 5 */}
-                  {currentStep === 5 && hoveredElement === 'title' && (
-                    <div className="absolute -bottom-3 -right-2 text-blue-600 animate-bounce">
-                      <MousePointer2 className="w-5 h-5 fill-blue-500" />
-                    </div>
+                  {options.interactiveEdit && inlineEditingKey === 'heroSubtitle' ? (
+                    <input
+                      type="text"
+                      autoFocus
+                      value={inlineDraft}
+                      onChange={(e) => setInlineDraft(e.target.value)}
+                      onBlur={() => commitInlineEdit('heroSubtitle')}
+                      onKeyDown={(e) => e.key === 'Enter' && commitInlineEdit('heroSubtitle')}
+                      className="w-full px-2 py-1 text-xs font-medium bg-white text-slate-900 rounded border border-blue-500 focus:outline-none text-center"
+                    />
+                  ) : (
+                    <p
+                      className={`text-xs leading-relaxed ${
+                        isRustic
+                          ? 'text-amber-100/95'
+                          : isUrban
+                          ? 'text-slate-300'
+                          : 'text-slate-600'
+                      }`}
+                    >
+                      {site.heroSubtitle || site.slogan}
+                    </p>
                   )}
+                  {options.interactiveEdit && renderPulseFeedback('heroSubtitle')}
                 </div>
 
-                {/* Subtitle if available */}
-                {directEditState.heroSubtitle && currentStep >= 3 && (
-                  <p
-                    className={`text-xs mt-1 max-w-md mx-auto ${
-                      isRustic ? 'text-amber-200/90' : isUrban ? 'text-slate-400' : 'text-slate-600'
-                    }`}
-                  >
-                    {directEditState.heroSubtitle}
-                  </p>
-                )}
-
-                {/* HERO CTA BUTTON */}
+                {/* Hero CTA Button */}
                 <div
-                  onMouseEnter={() => currentStep === 5 && setHoveredElement('button')}
-                  onMouseLeave={() => currentStep === 5 && setHoveredElement(null)}
-                  className="relative inline-block mt-3"
+                  onMouseEnter={() => options.interactiveEdit && setHoveredElement('ctaButton')}
+                  onMouseLeave={() => options.interactiveEdit && setHoveredElement(null)}
+                  onClick={(e) => {
+                    if (options.interactiveEdit) {
+                      e.stopPropagation()
+                      onSelectElement('ctaButton')
+                    }
+                  }}
+                  className={`relative inline-block mt-3 rounded-full transition ${
+                    options.interactiveEdit
+                      ? 'cursor-pointer hover:ring-2 hover:ring-blue-400 ring-offset-2'
+                      : ''
+                  } ${
+                    lastEditedTarget === 'ctaButton' && showPulseBadge ? 'animate-edit-pulse' : ''
+                  }`}
                 >
-                  {/* Floating Context Toolbar on Button in Step 5 */}
-                  {currentStep === 5 && hoveredElement === 'button' && (
-                    <div className="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[11px] font-bold px-3 py-1 rounded-lg shadow-xl flex items-center gap-2 z-20 whitespace-nowrap animate-fadeIn">
-                      <span className="bg-blue-600 px-1 py-0.2 rounded text-[10px]">Botón</span>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          onDirectEditUpdate({
-                            buttonBgColor: directEditState.buttonBgColor === '#22c55e' ? '#8b5cf6' : '#22c55e'
-                          })
-                        }}
-                        className="hover:text-emerald-400 flex items-center gap-1"
-                      >
-                        <Palette className="w-3 h-3" /> Color
-                      </button>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          onDirectEditUpdate({
-                            buttonText: directEditState.buttonText === 'Pedir por WhatsApp' ? 'Reservar mesa' : 'Pedir por WhatsApp'
-                          })
-                        }}
-                        className="text-amber-300 hover:text-amber-200 flex items-center gap-1"
-                      >
-                        <MessageCircle className="w-3 h-3" /> WhatsApp
-                      </button>
-                    </div>
-                  )}
+                  {options.interactiveEdit &&
+                    renderFloatingToolbar('ctaButton', 'Botón', site.buttonText)}
 
-                  <button
-                    style={{
-                      backgroundColor:
-                        isRustic
-                          ? '#d97706'
-                          : isUrban
-                          ? '#eab308'
-                          : directEditState.buttonBgColor || '#8b5cf6',
-                      color: isUrban ? '#0f172a' : '#ffffff'
-                    }}
-                    className={`px-5 py-2 rounded-full font-bold text-xs shadow-sm transition hover:scale-105 ${
-                      isUrban ? 'uppercase tracking-wider font-black' : ''
-                    }`}
-                  >
-                    {currentStep === 2 ? 'Botón principal' : directEditState.buttonText}
-                  </button>
+                  {options.interactiveEdit && inlineEditingKey === 'ctaButton' ? (
+                    <input
+                      type="text"
+                      autoFocus
+                      value={inlineDraft}
+                      onChange={(e) => setInlineDraft(e.target.value)}
+                      onBlur={() => commitInlineEdit('ctaButton')}
+                      onKeyDown={(e) => e.key === 'Enter' && commitInlineEdit('ctaButton')}
+                      className="px-3 py-1 text-xs font-bold bg-white text-slate-900 rounded-full border border-blue-500 focus:outline-none text-center"
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        if (options.interactiveEdit) return
+                        e.stopPropagation()
+                        if (site.items[0]) {
+                          setOrderModalItem(site.items[0])
+                        } else {
+                          window.open(
+                            buildWhatsAppUrl(
+                              site.whatsappNumber,
+                              `Hola ${site.businessName}, quisiera consultar por su catálogo.`
+                            ),
+                            '_blank',
+                            'noopener,noreferrer'
+                          )
+                        }
+                      }}
+                      style={{
+                        backgroundColor: accentBg,
+                        color: isLightButton ? '#0f172a' : '#ffffff'
+                      }}
+                      className={`px-4 py-2 rounded-full font-bold text-xs shadow-sm transition hover:scale-105 cursor-pointer ${
+                        isUrban ? 'uppercase tracking-wider font-black' : ''
+                      }`}
+                    >
+                      {site.buttonText || tpl.defaultButtonText}
+                    </button>
+                  )}
+                  {options.interactiveEdit && renderPulseFeedback('ctaButton')}
                 </div>
               </div>
+            )
+          }
 
-              {/* MENU SECTION */}
-              <div className="p-4 sm:p-5 flex-1">
-                <div className="flex items-center justify-between mb-3">
+          // CATALOG SECTION
+          if (sectionKey === 'catalog') {
+            return (
+              <div
+                key="catalog"
+                onMouseEnter={() =>
+                  options.interactiveEdit && setHoveredElement('catalogSection')
+                }
+                onMouseLeave={() => options.interactiveEdit && setHoveredElement(null)}
+                onClick={(e) => {
+                  if (!options.interactiveEdit) return
+                  e.stopPropagation()
+                  onSelectElement('catalogSection')
+                }}
+                className={`relative p-3.5 sm:p-4 flex-1 transition ${
+                  options.interactiveEdit && selectedElement === 'catalogSection'
+                    ? 'ring-2 ring-inset ring-blue-400'
+                    : ''
+                }`}
+              >
+                {options.interactiveEdit &&
+                  renderFloatingToolbar('catalogSection', 'Catálogo', undefined, 'catalog')}
+
+                {/* Catalog header + Category Filter Pills */}
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                   <h3
-                    className={`font-bold text-sm ${
+                    className={`font-extrabold text-sm ${
                       isRustic
                         ? 'text-amber-950 font-serif'
                         : isUrban
-                        ? 'text-yellow-400 font-sans uppercase tracking-wider'
-                        : 'text-slate-800 font-sans'
+                        ? 'text-yellow-400 uppercase tracking-wider'
+                        : 'text-slate-900'
                     }`}
                   >
-                    {currentStep === 2 ? 'Sección de menú' : 'Nuestros Menús'}
+                    {tpl.terms.catalogTitle}
                   </h3>
-                  {currentStep >= 4 && (
-                    <span className="text-[11px] font-semibold text-slate-400">
-                      5 especialidades peruanas
-                    </span>
-                  )}
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                      isUrban ? 'bg-slate-800 text-slate-300' : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {site.items.length} {tpl.terms.itemPlural}
+                  </span>
                 </div>
 
-                {/* STEP 2: Empty placeholder dish cards */}
-                {currentStep === 2 && (
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="p-6 rounded-2xl border-2 border-dashed border-slate-200 text-center text-xs text-slate-400 font-medium flex items-center justify-center bg-slate-50/50 min-h-[120px]">
-                      Tarjeta de platillo
-                    </div>
-                    <div className="p-6 rounded-2xl border-2 border-dashed border-slate-200 text-center text-xs text-slate-400 font-medium flex items-center justify-center bg-slate-50/50 min-h-[120px]">
-                      Tarjeta de platillo
-                    </div>
+                {!options.compactSplit && groups.length > 1 && (
+                  <div className="flex gap-1.5 overflow-x-auto pb-2.5">
+                    {['Todos', ...groups.map((g) => g.category)].map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setActiveCategoryFilter(cat)
+                        }}
+                        className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition shrink-0 cursor-pointer ${
+                          activeCategoryFilter === cat
+                            ? isUrban
+                              ? 'bg-yellow-400 text-slate-950'
+                              : isRustic
+                              ? 'bg-amber-800 text-white'
+                              : 'bg-violet-600 text-white'
+                            : isUrban
+                            ? 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                        }`}
+                      >
+                        {cat}
+                      </button>
+                    ))}
                   </div>
                 )}
 
-                {/* STEP 3: Dish 1 filled + placeholder for dishes 2-5 */}
-                {currentStep === 3 && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {/* Dish 1 card filled */}
-                    <div className="p-3.5 rounded-2xl border border-slate-200 bg-white shadow-xs space-y-2">
-                      <div className="w-full h-28 rounded-xl overflow-hidden bg-amber-50 flex items-center justify-center">
-                        <DishIllustration id={dishes[0]?.id || 'lomo-saltado'} className="w-20 h-20" />
-                      </div>
-                      <div className="flex items-start justify-between gap-1">
-                        <h4 className="text-xs font-bold text-slate-800 leading-tight">
-                          {dishes[0]?.name || 'Lomo Saltado Tradicional'}
-                        </h4>
-                        <span className="text-xs font-bold text-violet-700 whitespace-nowrap">
-                          {dishes[0]?.price || 'S/. 38.00'}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 line-clamp-2">
-                        {dishes[0]?.description}
-                      </p>
-                    </div>
-
-                    {/* Placeholder for remaining dishes */}
-                    <div className="p-4 rounded-2xl border-2 border-dashed border-violet-200 bg-violet-50/40 text-center flex flex-col items-center justify-center gap-2">
-                      <Sparkles className="w-6 h-6 text-violet-600" />
-                      <p className="text-xs font-bold text-violet-800 max-w-[150px]">
-                        Platillos 2 a 5 se diagramarán aquí ✨
-                      </p>
-                    </div>
+                {site.items.length === 0 ? (
+                  <div className="p-6 rounded-xl border-2 border-dashed border-slate-300 text-center text-xs text-slate-500">
+                    Agrega {tpl.terms.itemPlural} en el Paso 3 para verlos aquí.
                   </div>
-                )}
+                ) : (
+                  <div className="space-y-4">
+                    {visibleGroups.map((group) => (
+                      <div key={group.category} className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <h4
+                            className={`text-[11px] font-extrabold uppercase tracking-wider ${
+                              isRustic
+                                ? 'text-amber-800'
+                                : isUrban
+                                ? 'text-slate-300'
+                                : 'text-violet-700'
+                            }`}
+                          >
+                            {group.category}
+                          </h4>
+                        </div>
 
-                {/* STEPS 4, 5, 6, 7: Full 5 Dish Cards */}
-                {currentStep >= 4 && (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
-                    {dishes.map((dish) => {
-                      const isHovered = hoveredElement === 'dish' && activeDishEditId === dish.id
-
-                      return (
                         <div
-                          key={dish.id}
-                          onMouseEnter={() => {
-                            if (currentStep === 5) {
-                              setHoveredElement('dish')
-                              setActiveDishEditId(dish.id)
-                            }
-                          }}
-                          onMouseLeave={() => {
-                            if (currentStep === 5) {
-                              setHoveredElement(null)
-                              setActiveDishEditId(null)
-                            }
-                          }}
-                          className={`relative p-2 rounded-xl transition-all duration-200 flex flex-col justify-between ${
-                            directEditState.cardElevation ? 'hover:-translate-y-1.5 shadow-md' : 'shadow-2xs'
-                          } ${
-                            isRustic
-                              ? 'bg-amber-50/70 border-2 border-amber-300/80 text-amber-950 font-serif'
-                              : isUrban
-                              ? 'bg-slate-900 border border-slate-700 text-white font-sans'
-                              : 'bg-white border border-slate-200 text-slate-800 font-sans'
-                          } ${
-                            currentStep === 5 ? 'cursor-pointer hover:ring-2 hover:ring-blue-500' : ''
+                          className={`grid gap-2.5 ${
+                            options.compactSplit || deviceView === 'mobile'
+                              ? 'grid-cols-1'
+                              : site.cardSize === 'large'
+                              ? 'grid-cols-1'
+                              : 'grid-cols-1 sm:grid-cols-2'
                           }`}
                         >
-                          {/* Floating Context Toolbar on Dish in Step 5 */}
-                          {currentStep === 5 && isHovered && (
-                            <div className="absolute -top-11 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2.5 py-1 rounded-lg shadow-xl flex items-center gap-2 z-20 whitespace-nowrap animate-fadeIn">
-                              <span className="bg-blue-600 px-1 rounded">Platillo</span>
-                              <button
+                          {group.items.map((item) => {
+                            const itemKey: SelectedElementKey = `item:${item.id}`
+                            const isCardSelected =
+                              options.interactiveEdit &&
+                              (selectedElement === itemKey || hoveredElement === itemKey)
+
+                            return (
+                              <div
+                                key={item.id}
+                                onMouseEnter={() =>
+                                  options.interactiveEdit && setHoveredElement(itemKey)
+                                }
+                                onMouseLeave={() =>
+                                  options.interactiveEdit && setHoveredElement(null)
+                                }
                                 onClick={(e) => {
+                                  if (!options.interactiveEdit) return
                                   e.stopPropagation()
-                                  onToggleHighlightDish(dish.id)
+                                  onSelectElement(itemKey)
                                 }}
-                                className="text-yellow-300 hover:text-yellow-200 flex items-center gap-1"
+                                className={`relative rounded-xl border transition-all duration-200 flex gap-2.5 text-left ${
+                                  site.cardSize === 'large'
+                                    ? 'p-3.5'
+                                    : site.cardSize === 'compact'
+                                    ? 'p-2'
+                                    : 'p-2.5'
+                                } ${
+                                  site.cardElevation
+                                    ? 'hover:-translate-y-1 hover:shadow-md shadow-xs'
+                                    : 'shadow-2xs'
+                                } ${
+                                  isRustic
+                                    ? 'bg-amber-50/80 border-amber-300 text-amber-950'
+                                    : isUrban
+                                    ? 'bg-slate-900 border-slate-700 text-white'
+                                    : 'bg-white border-slate-200 text-slate-900'
+                                } ${
+                                  options.interactiveEdit
+                                    ? 'cursor-pointer hover:ring-2 hover:ring-blue-400'
+                                    : ''
+                                } ${
+                                  options.interactiveEdit && selectedElement === itemKey
+                                    ? 'ring-2 ring-blue-600'
+                                    : ''
+                                } ${
+                                  lastEditedTarget === itemKey && showPulseBadge
+                                    ? 'animate-edit-pulse'
+                                    : ''
+                                }`}
                               >
-                                <Star className="w-2.5 h-2.5 fill-yellow-300" /> Destacar
-                              </button>
-                            </div>
-                          )}
+                                {/* Floating contextual toolbar on Item Card */}
+                                {options.interactiveEdit && isCardSelected && (
+                                  <div
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="absolute -top-9 left-2 bg-slate-950 text-white text-[10px] font-bold px-2.5 py-1 rounded-lg shadow-xl flex items-center gap-2 z-30 whitespace-nowrap animate-fadeIn"
+                                  >
+                                    <span className="bg-blue-600 px-1 rounded">Tarjeta</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => onToggleFeaturedItem(item.id)}
+                                      className="text-amber-300 hover:text-amber-200 flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Star className="w-2.5 h-2.5 fill-amber-300" />
+                                      {item.isFeatured ? 'Quitar destacado' : 'Destacar'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => cycleSize(itemKey)}
+                                      className="hover:text-amber-300 flex items-center gap-0.5 cursor-pointer"
+                                    >
+                                      <Maximize2 className="w-2.5 h-2.5" /> Tamaño
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onDirectUpdate(
+                                          { cardElevation: !site.cardElevation },
+                                          itemKey
+                                        )
+                                      }
+                                      className="hover:text-emerald-300 cursor-pointer"
+                                    >
+                                      ✨ {site.cardElevation ? 'Quitar hover' : 'Hover'}
+                                    </button>
+                                  </div>
+                                )}
 
-                          {/* Image / Illustration */}
-                          <div className="w-full h-16 rounded-lg overflow-hidden flex items-center justify-center mb-1.5">
-                            <DishIllustration id={dish.id} className="w-14 h-14" />
-                          </div>
+                                {/* Image */}
+                                <CatalogIllustration
+                                  image={item.image}
+                                  alt={item.name}
+                                  className={
+                                    site.cardSize === 'large'
+                                      ? 'w-16 h-16 shrink-0'
+                                      : 'w-14 h-14 shrink-0'
+                                  }
+                                />
 
-                          {/* Name & Price */}
-                          <div className="text-center">
-                            <h4 className="text-[11px] font-extrabold leading-tight line-clamp-1">
-                              {dish.name.split(' ')[0]}
-                            </h4>
-                            <span
-                              className={`text-[11px] font-black ${
-                                isRustic ? 'text-amber-800' : isUrban ? 'text-yellow-400' : 'text-violet-700'
-                              }`}
-                            >
-                              {dish.price}
-                            </span>
-                          </div>
+                                {/* Left-aligned details */}
+                                <div className="flex-1 min-w-0 text-left space-y-1">
+                                  <div className="flex items-start justify-between gap-1.5">
+                                    <h5 className="text-xs font-extrabold leading-snug">
+                                      {item.name}
+                                    </h5>
+                                    <span
+                                      className={`text-xs font-black whitespace-nowrap shrink-0 ${
+                                        isRustic
+                                          ? 'text-amber-900'
+                                          : isUrban
+                                          ? 'text-yellow-400'
+                                          : 'text-violet-700'
+                                      }`}
+                                    >
+                                      {formatPEN(item.price)}
+                                    </span>
+                                  </div>
 
-                          {/* Highlight Star badge if highlighted */}
-                          {dish.isFeatured && (
-                            <span className="absolute top-1 right-1 w-4 h-4 bg-amber-400 rounded-full flex items-center justify-center text-slate-950 shadow-xs">
-                              ★
-                            </span>
-                          )}
+                                  {item.isFeatured && (
+                                    <span
+                                      className={`inline-flex items-center gap-1 text-[10px] font-extrabold px-1.5 py-0.5 rounded ${
+                                        isUrban
+                                          ? 'bg-yellow-400 text-slate-950'
+                                          : 'bg-amber-200 text-amber-950'
+                                      }`}
+                                    >
+                                      <Star className="w-2.5 h-2.5 fill-current" />
+                                      {item.badge || tpl.terms.featuredBadge}
+                                    </span>
+                                  )}
+
+                                  {item.wholesalePrice && item.wholesalePrice > 0 && (
+                                    <div
+                                      className={`text-[10px] font-bold ${
+                                        isUrban ? 'text-emerald-400' : 'text-emerald-800'
+                                      }`}
+                                    >
+                                      Por mayor: {formatPEN(item.wholesalePrice)}{' '}
+                                      {item.wholesaleLabel ? `(${item.wholesaleLabel})` : ''}
+                                    </div>
+                                  )}
+
+                                  {/* Left-aligned description for fast scanning */}
+                                  <p
+                                    className={`text-[11px] text-left leading-snug line-clamp-2 ${
+                                      isRustic
+                                        ? 'text-amber-900/85'
+                                        : isUrban
+                                        ? 'text-slate-300'
+                                        : 'text-slate-600'
+                                    }`}
+                                  >
+                                    {item.description}
+                                  </p>
+
+                                  {/* Functional Customer WhatsApp Order CTA */}
+                                  {!options.interactiveEdit && !options.compactSplit && (
+                                    <div className="pt-1">
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation()
+                                          setOrderModalItem(item)
+                                        }}
+                                        style={{
+                                          backgroundColor: accentBg,
+                                          color: isLightButton ? '#0f172a' : '#ffffff'
+                                        }}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-extrabold shadow-2xs hover:opacity-90 transition cursor-pointer"
+                                      >
+                                        <MessageCircle className="w-3 h-3" />
+                                        {tpl.terms.orderAction}
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            )
+                          })}
                         </div>
-                      )
-                    })}
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
-            </div>
-          )}
+            )
+          }
 
-          {/* DYNAMIC BOTTOM BANNERS ACCORDING TO SCREENSHOTS */}
-
-          {/* Step 2 Bottom Note */}
-          {currentStep === 2 && (
-            <div className="p-3 bg-violet-50/80 border-t border-violet-100 text-center">
-              <span className="text-[11px] font-semibold text-violet-700">
-                Paleta lila + Noto Sans aplicadas a toda la estructura
-              </span>
-            </div>
-          )}
-
-          {/* Step 3 Bottom Note */}
-          {currentStep === 3 && (
-            <div className="p-3 bg-slate-50 border-t border-slate-100 text-center">
-              <span className="text-[11px] font-medium text-slate-600">
-                La IA acomoda foto, precio y texto mientras escribes
-              </span>
-            </div>
-          )}
-
-          {/* Step 4: Online confirmation banner */}
-          {currentStep === 4 && (
-            <div className="p-3.5 space-y-2">
-              <div className="p-3.5 rounded-xl border-2 border-emerald-400 bg-emerald-50 text-center shadow-xs animate-fadeIn">
-                <span className="text-base block">🎉</span>
-                <h4 className="text-xs font-extrabold text-emerald-900">
-                  ¡Tu web está en línea!
-                </h4>
-                <p className="text-[11px] text-emerald-700 font-semibold mt-0.5">
-                  Comparte {selectedDomain} con tus clientes
-                </p>
+          // CONTACT / WHATSAPP BLOCK
+          if (sectionKey === 'contact') {
+            return (
+              <div
+                key="contact"
+                onMouseEnter={() =>
+                  options.interactiveEdit && setHoveredElement('contactSection')
+                }
+                onMouseLeave={() => options.interactiveEdit && setHoveredElement(null)}
+                onClick={(e) => {
+                  if (!options.interactiveEdit) return
+                  e.stopPropagation()
+                  onSelectElement('contactSection')
+                }}
+                className={`relative mx-3.5 mb-3.5 p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-left transition ${
+                  isRustic
+                    ? 'bg-amber-100/70 border-amber-300 text-amber-950'
+                    : isUrban
+                    ? 'bg-slate-900 border-slate-700 text-slate-100'
+                    : 'bg-emerald-50/70 border-emerald-200 text-emerald-950'
+                } ${
+                  options.interactiveEdit && selectedElement === 'contactSection'
+                    ? 'ring-2 ring-blue-500'
+                    : ''
+                }`}
+              >
+                {options.interactiveEdit &&
+                  renderFloatingToolbar('contactSection', 'Contacto', undefined, 'contact')}
+                <div className="text-[11px]">
+                  <span className="font-extrabold block">Atención directa por WhatsApp</span>
+                  <span className="opacity-85">
+                    {formatWhatsAppDisplay(site.whatsappNumber)}
+                  </span>
+                </div>
+                {!options.interactiveEdit && !options.compactSplit && (
+                  <a
+                    href={buildWhatsAppUrl(
+                      site.whatsappNumber,
+                      `Hola ${site.businessName}, vi tu web ${fullDomain} y quiero hacer una consulta.`
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shadow-2xs transition"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    Escribir ahora
+                  </a>
+                )}
               </div>
-              <p className="text-[10px] text-center text-slate-400">
-                Así se verá tras pulsar Publicar: lista en segundos
-              </p>
-            </div>
-          )}
+            )
+          }
 
-          {/* Step 5: Direct Edit confirmation bar */}
-          {currentStep === 5 && (
-            <div className="p-3 bg-emerald-50/90 border-t border-emerald-200 text-center flex items-center justify-center gap-2">
-              <span className="text-amber-500 font-bold">⚡</span>
-              <span className="text-xs font-bold text-emerald-900">
-                Cambio aplicado al instante · Señalas, eliges y la web se actualiza sin escribir nada
-              </span>
-            </div>
-          )}
+          return null
+        })}
+      </div>
+    )
+  }
 
-          {/* Step 6: Rustic confirmation bar */}
-          {currentStep === 6 && (
-            <div className="p-3 bg-amber-50/90 border-t border-amber-200 text-center space-y-0.5">
-              <span className="text-xs font-bold text-amber-900 flex items-center justify-center gap-1.5">
-                🖼️ Misma estructura, nuevo ambiente
-              </span>
-              <p className="text-[11px] text-amber-700 font-medium">
-                Solo cambió el estilo: menú, textos y reservas se mantienen
-              </p>
-            </div>
-          )}
+  return (
+    <div
+      data-gaze-zone="right"
+      className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-xs flex flex-col justify-between h-full"
+    >
+      {/* PREVIEW TOP BAR */}
+      <div className="space-y-2.5 mb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-bold text-slate-900">
+              {isSplitCompare
+                ? 'Comparación en vivo'
+                : isPublished && previewMode === 'customer'
+                ? 'Web Pública (Modo Cliente)'
+                : 'Previsualización en vivo'}
+            </h2>
 
-          {/* Step 7: Final consolidation banner */}
-          {currentStep === 7 && (
-            <div className="p-3.5 bg-emerald-50/90 border-t border-emerald-200 text-center space-y-1">
-              <span className="text-xs font-extrabold text-emerald-900 flex items-center justify-center gap-1.5">
-                ✨ Refinada 100% visual, sin prompts
-              </span>
-              <p className="text-[11px] text-emerald-700 font-semibold">
-                Cursor + sugerencias de IA + ramas = tu web ideal
-              </p>
+            {/* Desktop / Mobile Switch */}
+            {!isSplitCompare && (
+              <div className="flex items-center bg-slate-100 rounded-lg p-0.5 border border-slate-200 text-xs">
+                <button
+                  type="button"
+                  onClick={() => onSetDeviceView('desktop')}
+                  className={`p-1 rounded transition cursor-pointer ${
+                    deviceView === 'desktop'
+                      ? 'bg-white shadow-2xs text-slate-900'
+                      : 'text-slate-500'
+                  }`}
+                  title="Vista de Computadora"
+                >
+                  <Monitor className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSetDeviceView('mobile')}
+                  className={`p-1 rounded transition cursor-pointer ${
+                    deviceView === 'mobile'
+                      ? 'bg-white shadow-2xs text-slate-900'
+                      : 'text-slate-500'
+                  }`}
+                  title="Vista de Celular"
+                >
+                  <Smartphone className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Mode Toggle: Editar vs Probar como cliente (Jeff Johnson / DirectGPT) */}
+          {!isSplitCompare && (
+            <div className="flex items-center bg-slate-100 rounded-lg p-0.5 border border-slate-200 text-[11px]">
+              <button
+                type="button"
+                onClick={() => {
+                  onTogglePreviewMode('edit')
+                  if (currentStep < 4) onGoToStep(4)
+                }}
+                className={`px-2 py-1 rounded-md font-bold transition cursor-pointer ${
+                  previewMode === 'edit'
+                    ? 'bg-blue-600 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                ✏️ Editar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onTogglePreviewMode('customer')
+                  onSelectElement(null)
+                }}
+                className={`px-2 py-1 rounded-md font-bold transition cursor-pointer ${
+                  previewMode === 'customer'
+                    ? 'bg-emerald-600 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                👀 Cliente
+              </button>
             </div>
           )}
         </div>
+
+        {/* Clear Mode Indicator Banner */}
+        {previewMode === 'edit' && !isSplitCompare && (
+          <div className="px-3 py-1.5 rounded-xl bg-blue-50 border border-blue-300 text-[11px] font-bold text-blue-900 flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse" />
+              Modo Edición Directa: haz clic o pasa el mouse sobre cualquier bloque
+            </span>
+          </div>
+        )}
+
+        {previewMode === 'customer' && !isSplitCompare && (
+          <div className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-300 text-[11px] font-bold text-emerald-900 flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-600" />
+              Modo Cliente: haz clic en los botones para probar pedidos por WhatsApp
+            </span>
+          </div>
+        )}
       </div>
+
+      {/* STEP 6: SIDE-BY-SIDE REAL DATA COMPARISON */}
+      {isSplitCompare ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1">
+          {/* Principal Side */}
+          <div
+            onClick={() => onSwitchBranch('principal')}
+            className={`rounded-2xl border-2 overflow-hidden flex flex-col cursor-pointer transition ${
+              activeBranch === 'principal'
+                ? 'border-violet-600 ring-2 ring-violet-200 shadow-sm'
+                : 'border-slate-200 opacity-90 hover:opacity-100'
+            }`}
+          >
+            <div className="px-3 py-1.5 bg-violet-600 text-white text-[11px] font-extrabold flex items-center justify-between">
+              <span>Principal ({STYLE_THEME_PRESETS[principalBranch.styleTheme].shortName})</span>
+              {activeBranch === 'principal' && <span>✓ Activa</span>}
+            </div>
+            <div className="max-h-[460px] overflow-y-auto flex-1 flex flex-col">
+              {renderSiteBody(principalBranch, { interactiveEdit: false, compactSplit: true })}
+            </div>
+          </div>
+
+          {/* Alternative (Orange) Side */}
+          <div
+            onClick={() => onSwitchBranch('alternativa')}
+            className={`rounded-2xl border-2 border-dashed overflow-hidden flex flex-col cursor-pointer transition ${
+              activeBranch === 'alternativa'
+                ? 'border-orange-600 ring-2 ring-orange-200 shadow-sm'
+                : 'border-orange-400 opacity-90 hover:opacity-100'
+            }`}
+          >
+            <div className="px-3 py-1.5 bg-orange-500 text-white text-[11px] font-extrabold flex items-center justify-between">
+              <span className="inline-flex items-center gap-1">
+                <GitBranch className="w-3 h-3" />
+                Naranja ({STYLE_THEME_PRESETS[alternativeBranch.styleTheme].shortName})
+              </span>
+              {activeBranch === 'alternativa' && <span>✓ Activa</span>}
+            </div>
+            <div className="max-h-[460px] overflow-y-auto flex-1 flex flex-col">
+              {renderSiteBody(alternativeBranch, { interactiveEdit: false, compactSplit: true })}
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* SINGLE LIVE BROWSER WINDOW */
+        <div
+          className={`mx-auto w-full transition-all duration-300 rounded-2xl overflow-hidden shadow-sm flex flex-col bg-slate-50 ${
+            deviceView === 'mobile' ? 'max-w-[330px] ring-8 ring-slate-800' : 'w-full'
+          } ${
+            previewMode === 'edit'
+              ? 'border-2 border-blue-500 ring-4 ring-blue-100'
+              : activeBranch === 'alternativa'
+              ? 'border-2 border-dashed border-orange-500'
+              : 'border-2 border-slate-200'
+          }`}
+        >
+          {/* Browser Chrome Top */}
+          <div className="bg-slate-100/95 border-b border-slate-200 px-3.5 py-2 flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-1.5">
+              <div className="w-2.5 h-2.5 rounded-full bg-rose-400" />
+              <div className="w-2.5 h-2.5 rounded-full bg-amber-400" />
+              <div className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
+            </div>
+
+            <div className="flex-1 max-w-[230px] mx-auto flex items-center justify-center gap-1.5 px-2.5 py-1 bg-white rounded-full border border-slate-200 text-[11px] font-bold text-slate-700 truncate">
+              <Lock className="w-3 h-3 text-emerald-600 shrink-0" />
+              <span className="truncate">{fullDomain}</span>
+            </div>
+
+            {activeBranch === 'alternativa' ? (
+              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-orange-800 bg-orange-100 px-1.5 py-0.5 rounded border border-dashed border-orange-400">
+                <GitBranch className="w-2.5 h-2.5" /> Naranja
+              </span>
+            ) : (
+              <div className="w-6" />
+            )}
+          </div>
+
+          {/* Browser Viewport Canvas */}
+          <div className="min-h-[450px] max-h-[580px] overflow-y-auto flex flex-col justify-between bg-white">
+            {currentStep === 1 && !businessType ? (
+              <div className="flex-1 flex flex-col items-center justify-center p-8 text-center min-h-[400px]">
+                <div className="w-full max-w-xs border-2 border-dashed border-slate-300 rounded-2xl p-7 flex flex-col items-center justify-center gap-3 bg-slate-50/70">
+                  <Sparkles className="w-8 h-8 text-amber-500" />
+                  <p className="text-sm font-bold text-slate-800">
+                    Elige tu tipo de negocio en el Paso 1
+                  </p>
+                  <span className="text-xs text-slate-500">
+                    Verás tu página real armarse al instante aquí mismo.
+                  </span>
+                </div>
+              </div>
+            ) : (
+              renderSiteBody(activeBranchState, { interactiveEdit: isEditInteractive })
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Helpful Contextual Bottom Strip */}
+      <div className="pt-3 mt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+        {activeBranchState.hiddenSections.length > 0 ? (
+          <div className="flex items-center gap-2 text-amber-800 font-semibold">
+            <span>Bloques ocultos: {activeBranchState.hiddenSections.length}</span>
+            <button
+              type="button"
+              onClick={() => onDirectUpdate({ hiddenSections: [] }, 'catalogSection')}
+              className="underline text-violet-700 font-bold cursor-pointer"
+            >
+              Mostrar todos
+            </button>
+          </div>
+        ) : (
+          <span className="flex items-center gap-1">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+            {activeBranch === 'alternativa'
+              ? 'Rama Naranja aislada · tu Rama Principal sigue a salvo'
+              : 'Guardado automático en tu navegador'}
+          </span>
+        )}
+        <span className="font-semibold text-slate-600">
+          {deviceView === 'mobile' ? 'Vista Celular' : 'Vista Computadora'}
+        </span>
+      </div>
+
+      {/* Interactive Customer Order Modal */}
+      <OrderWhatsAppModal
+        item={orderModalItem}
+        businessName={activeBranchState.businessName}
+        whatsappNumber={activeBranchState.whatsappNumber}
+        businessType={businessType}
+        onClose={() => setOrderModalItem(null)}
+      />
     </div>
   )
 }

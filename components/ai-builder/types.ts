@@ -4,37 +4,77 @@ export type BusinessType = 'restaurante' | 'tienda' | 'servicios'
 
 export type StyleTheme = 'moderno' | 'rustico' | 'urbano'
 
-export type ActiveBranch = 'principal' | 'rustica'
+export type ActiveBranch = 'principal' | 'alternativa'
 
-export interface Dish {
+export type SectionKey = 'hero' | 'catalog' | 'contact'
+
+export type PreviewMode = 'edit' | 'customer'
+
+export type DeviceViewport = 'desktop' | 'mobile'
+
+export type SelectedElementKey =
+  | 'brand'
+  | 'heroTitle'
+  | 'heroSubtitle'
+  | 'ctaButton'
+  | 'catalogSection'
+  | 'contactSection'
+  | `item:${string}`
+
+export interface CatalogItem {
   id: string
   name: string
-  price: string
+  price: number
+  wholesalePrice?: number | null
+  wholesaleLabel?: string
   description: string
-  image: string
+  image: string // 'illustration:<key>' or 'data:image/...'
   category: string
   isFeatured?: boolean
   badge?: string
 }
 
-export interface DirectEditState {
+export interface BranchSiteState {
+  businessName: string
+  slogan: string
+  whatsappNumber: string // 9 digits without +51
+  styleTheme: StyleTheme
   heroTitle: string
   heroSubtitle: string
   buttonText: string
   buttonBgColor: string
-  cardElevation: boolean
-  cardSize: 'normal' | 'large'
   accentColor: string
-  fontFamily: 'sans' | 'serif' | 'mono'
-  dishes: Dish[]
+  brandColor: string
+  titleColor: string
+  fontFamily: 'sans' | 'serif' | 'display'
+  fontSize: 'sm' | 'md' | 'lg'
+  cardSize: 'compact' | 'normal' | 'large'
+  cardElevation: boolean
+  sectionOrder: SectionKey[]
+  hiddenSections: SectionKey[]
+  items: CatalogItem[]
 }
 
-export interface HistoryNode {
-  step: StepNumber
+export interface ProjectState {
+  version: number
+  currentStep: StepNumber
+  businessType: BusinessType | null
+  activeBranch: ActiveBranch
+  hasAlternativeBranch: boolean
+  branches: {
+    principal: BranchSiteState
+    alternativa: BranchSiteState | null
+  }
+  domainExtension: '.pe' | '.mak-it.app'
+  customSlug: string
+  isPublished: boolean
+  publishedAt?: string
+}
+
+export interface AuditCheck {
   id: string
-  title: string
-  description: string
-  timestamp: string
-  branch: ActiveBranch
-  isCheckpoint: boolean
+  label: string
+  detail: string
+  ok: boolean
+  fixStep?: StepNumber
 }
