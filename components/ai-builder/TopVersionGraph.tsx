@@ -1,8 +1,7 @@
 'use client'
 
 import React from 'react'
-import { ActiveBranch, BranchSiteState, BusinessType, StepNumber } from './types'
-import { RUBRO_TEMPLATES, STYLE_THEME_PRESETS } from './rubroConfig'
+import { ActiveBranch, BranchSiteState, StepNumber } from './types'
 import {
   ArrowRight,
   Check,
@@ -15,7 +14,6 @@ import {
 
 interface TopVersionGraphProps {
   currentStep: StepNumber
-  businessType: BusinessType | null
   activeBranch: ActiveBranch
   hasAlternativeBranch: boolean
   principalBranch: BranchSiteState
@@ -29,7 +27,6 @@ interface TopVersionGraphProps {
 
 export const TopVersionGraph: React.FC<TopVersionGraphProps> = ({
   currentStep,
-  businessType,
   activeBranch,
   hasAlternativeBranch,
   principalBranch,
@@ -40,21 +37,15 @@ export const TopVersionGraph: React.FC<TopVersionGraphProps> = ({
   onSwitchBranch,
   onOpenAlternativeBranch
 }) => {
-  const rubroLabel = businessType ? RUBRO_TEMPLATES[businessType].shortLabel : 'Sin elegir'
-  const principalStyleLabel = STYLE_THEME_PRESETS[principalBranch.styleTheme].shortName
-  const altStyleLabel = alternativeBranch
-    ? STYLE_THEME_PRESETS[alternativeBranch.styleTheme].shortName
-    : 'Nueva prueba'
-  const itemCount =
-    activeBranch === 'alternativa' && alternativeBranch
-      ? alternativeBranch.items.length
-      : principalBranch.items.length
-  const itemPlural = businessType ? RUBRO_TEMPLATES[businessType].terms.itemPlural : 'ítems'
+  const activeBranchObj =
+    activeBranch === 'alternativa' && alternativeBranch ? alternativeBranch : principalBranch
+  const itemCount = activeBranchObj.items.length
+  const itemPlural = activeBranchObj.itemPlural || 'productos'
 
   const nodes: { step: StepNumber; label: string }[] = [
-    { step: 1, label: `1. ${businessType ? rubroLabel : 'Tu Negocio'}` },
+    { step: 1, label: '1. Idea e Identidad' },
     { step: 2, label: `2. Catálogo (${itemCount})` },
-    { step: 3, label: '3. Diseño y Edición' },
+    { step: 3, label: '3. Diseño Libre + IA' },
     { step: 4, label: '4. Comparar' },
     { step: 5, label: isPublished ? '5. En línea' : '5. Publicar' }
   ]
@@ -64,7 +55,6 @@ export const TopVersionGraph: React.FC<TopVersionGraphProps> = ({
       data-gaze-zone="top"
       className="bg-white rounded-2xl border border-slate-200/90 px-4 py-3.5 sm:px-5 sm:py-4 shadow-xs transition-all duration-300"
     >
-      {/* Top Row: Tree title + Business badge + Context hint */}
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div className="flex items-center gap-2 flex-wrap">
           <div className="p-1.5 bg-violet-100 rounded-lg text-violet-700">
@@ -85,32 +75,29 @@ export const TopVersionGraph: React.FC<TopVersionGraphProps> = ({
                 : 'bg-violet-50 text-violet-800 border-violet-200'
             }`}
           >
-            {activeBranch === 'alternativa'
-              ? `Rama Alternativa (${altStyleLabel})`
-              : `Rama Principal (${principalStyleLabel})`}
+            {activeBranch === 'alternativa' ? 'Rama Alternativa' : 'Rama Principal'}
           </span>
         </div>
 
-        {/* Helpful step hint */}
         <div className="text-xs font-medium text-slate-500 flex items-center gap-2">
           {currentStep === 1 && (
-            <span>Cuéntame lo básico de tu negocio y la IA armará tu punto de partida.</span>
+            <span>Cuéntale a la IA qué ofreces para moldear tu diseño inicial sin listas fijas.</span>
           )}
           {currentStep === 2 && (
             <span>
-              {itemCount} {itemPlural} listos · sube fotos o deja que la IA redacte por ti.
+              {itemCount} {itemPlural} agregados · tú construyes tu catálogo a tu ritmo.
             </span>
           )}
           {currentStep === 3 && (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200 font-semibold">
               <MousePointerClick className="w-3.5 h-3.5" />
-              Haz clic en cualquier parte de tu web a la derecha para editar con IA
+              Haz clic en cualquier bloque o texto a la derecha para editarlo libremente
             </span>
           )}
           {currentStep === 4 && (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-orange-50 text-orange-800 border border-orange-300 font-semibold">
               <Sparkles className="w-3.5 h-3.5 text-orange-600" />
-              Compara tus versiones con datos reales y quédate con la mejor
+              Compara dos versiones de tu web con tus datos reales
             </span>
           )}
           {currentStep === 5 && (
@@ -122,7 +109,7 @@ export const TopVersionGraph: React.FC<TopVersionGraphProps> = ({
         </div>
       </div>
 
-      {/* Horizontal Version Trunk + Tree Fork */}
+      {/* Horizontal Version Trunk + Branch Fork */}
       <div className="overflow-x-auto pb-1">
         <div className="flex items-center gap-1.5 min-w-max">
           {nodes.map((node, index) => {
@@ -166,69 +153,67 @@ export const TopVersionGraph: React.FC<TopVersionGraphProps> = ({
           })}
         </div>
 
-        {/* Visual Tree Branch Strip (Always visible once a business type is chosen or from step 2+) */}
-        {(businessType !== null || currentStep >= 2 || hasAlternativeBranch) && (
-          <div className="mt-2.5 pl-10 sm:pl-28 flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-orange-800">
-              <span className="inline-block w-5 h-4 border-l-2 border-b-2 border-dashed border-orange-400 rounded-bl-md -mt-2" />
-              <GitBranch className="w-3.5 h-3.5 text-orange-600" />
-              <span>Versiones:</span>
-            </div>
+        {/* Visual Tree Branch Strip */}
+        <div className="mt-2.5 pl-10 sm:pl-28 flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-orange-800">
+            <span className="inline-block w-5 h-4 border-l-2 border-b-2 border-dashed border-orange-400 rounded-bl-md -mt-2" />
+            <GitBranch className="w-3.5 h-3.5 text-orange-600" />
+            <span>Ramas:</span>
+          </div>
 
-            <button
-              type="button"
-              onClick={() => onSwitchBranch('principal')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold border transition cursor-pointer ${
-                activeBranch === 'principal'
-                  ? 'bg-violet-600 text-white border-violet-700 shadow-xs'
-                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-              }`}
-            >
-              Principal ({principalStyleLabel})
-              {activeBranch === 'principal' && ' · Activa'}
-            </button>
+          <button
+            type="button"
+            onClick={() => onSwitchBranch('principal')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold border transition cursor-pointer ${
+              activeBranch === 'principal'
+                ? 'bg-violet-600 text-white border-violet-700 shadow-xs'
+                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+            }`}
+          >
+            Principal
+            {activeBranch === 'principal' && ' · Activa'}
+          </button>
 
-            {hasAlternativeBranch ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => onSwitchBranch('alternativa')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold border-2 border-dashed transition cursor-pointer ${
-                    activeBranch === 'alternativa'
-                      ? 'bg-orange-500 text-white border-orange-700 shadow-xs'
-                      : 'bg-orange-50 text-orange-900 border-orange-400 hover:bg-orange-100'
-                  }`}
-                >
-                  <GitBranch className="w-3.5 h-3.5" />
-                  Alternativa ({altStyleLabel})
-                  {activeBranch === 'alternativa' && ' · Activa'}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onSelectStep(4)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold border transition cursor-pointer ${
-                    currentStep === 4
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
-                  }`}
-                >
-                  <Columns2 className="w-3.5 h-3.5" />
-                  Comparar lado a lado
-                </button>
-              </>
-            ) : (
+          {hasAlternativeBranch ? (
+            <>
               <button
                 type="button"
-                onClick={onOpenAlternativeBranch}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold border-2 border-dashed border-orange-400 bg-orange-50 text-orange-800 hover:bg-orange-100 transition cursor-pointer"
+                onClick={() => onSwitchBranch('alternativa')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold border-2 border-dashed transition cursor-pointer ${
+                  activeBranch === 'alternativa'
+                    ? 'bg-orange-500 text-white border-orange-700 shadow-xs'
+                    : 'bg-orange-50 text-orange-900 border-orange-400 hover:bg-orange-100'
+                }`}
               >
-                <GitBranch className="w-3.5 h-3.5 text-orange-600" />
-                + Probar otro diseño sin perder este
+                <GitBranch className="w-3.5 h-3.5" />
+                Alternativa
+                {activeBranch === 'alternativa' && ' · Activa'}
               </button>
-            )}
-          </div>
-        )}
+
+              <button
+                type="button"
+                onClick={() => onSelectStep(4)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                  currentStep === 4
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
+                }`}
+              >
+                <Columns2 className="w-3.5 h-3.5" />
+                Comparar lado a lado
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenAlternativeBranch}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold border-2 border-dashed border-orange-400 bg-orange-50 text-orange-800 hover:bg-orange-100 transition cursor-pointer"
+            >
+              <GitBranch className="w-3.5 h-3.5 text-orange-600" />
+              + Probar otra versión sin perder esta
+            </button>
+          )}
+        </div>
       </div>
     </div>
   )

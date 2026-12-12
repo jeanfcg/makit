@@ -1,25 +1,47 @@
 export type StepNumber = 1 | 2 | 3 | 4 | 5
 
-export type BusinessType = 'restaurante' | 'tienda' | 'servicios'
-
-export type StyleTheme = 'moderno' | 'rustico' | 'urbano'
-
-export type PersonalityTone = 'cercano' | 'tradicional' | 'moderno' | 'promocional'
-
 export type ActiveBranch = 'principal' | 'alternativa'
 
-export type SectionKey = 'hero' | 'catalog' | 'contact'
+export type SectionKey =
+  | 'promoBanner'
+  | 'hero'
+  | 'highlights'
+  | 'catalog'
+  | 'story'
+  | 'testimonials'
+  | 'contact'
+
+export type HeroLayout = 'centered' | 'split-left' | 'banner-card' | 'minimal'
+
+export type CatalogLayout = 'grid-2' | 'list' | 'grid-3' | 'showcase'
+
+export type CardRadius = 'sharp' | 'medium' | 'rounded' | 'pill'
+
+export type CardStyle = 'outlined' | 'elevated' | 'soft' | 'minimal'
+
+export type FontStyle = 'sans' | 'serif' | 'display' | 'rounded'
+
+export type FontScale = 'compact' | 'normal' | 'large'
+
+export type SectionSpacing = 'compact' | 'normal' | 'airy'
 
 export type PreviewMode = 'edit' | 'customer'
 
 export type DeviceViewport = 'desktop' | 'mobile'
 
 export type SelectedElementKey =
+  | 'navbar'
   | 'brand'
+  | 'promoBanner'
+  | 'heroSection'
+  | 'heroBadge'
   | 'heroTitle'
   | 'heroSubtitle'
   | 'ctaButton'
+  | 'highlightsSection'
   | 'catalogSection'
+  | 'storySection'
+  | 'testimonialsSection'
   | 'contactSection'
   | `item:${string}`
 
@@ -30,41 +52,99 @@ export interface CatalogItem {
   wholesalePrice?: number | null
   wholesaleLabel?: string
   description: string
-  image: string // 'illustration:<key>' or 'data:image/...'
+  image: string // 'data:image/...', 'emoji:...', or 'illustration:<key>'
   category: string
   isFeatured?: boolean
   badge?: string
 }
 
+export interface HighlightItem {
+  id: string
+  emoji: string
+  title: string
+  detail: string
+}
+
+export interface TestimonialItem {
+  id: string
+  author: string
+  quote: string
+}
+
+export interface DesignTokens {
+  pageBg: string
+  surfaceBg: string
+  navbarBg: string
+  navbarTextColor: string
+  heroBg: string // Solid hex or CSS gradient
+  heroTextColor: string
+  textColor: string
+  mutedTextColor: string
+  accentColor: string
+  borderColor: string
+  fontStyle: FontStyle
+  fontScale: FontScale
+  heroLayout: HeroLayout
+  catalogLayout: CatalogLayout
+  cardRadius: CardRadius
+  cardStyle: CardStyle
+  sectionSpacing: SectionSpacing
+  cardElevation: boolean
+}
+
 export interface BranchSiteState {
+  // Identity (100% open, no 3-rubro limits)
   businessName: string
-  businessConcept: string // Plain-language description of what the business sells/does
-  personalityTone: PersonalityTone
-  slogan: string
+  businessConcept: string
+  personalityMood: string
   whatsappNumber: string // 9 digits without +51
-  addressOrHours: string // Optional short location/schedule shown in contact section
-  logoDataUrl?: string // Optional uploaded business logo
-  styleTheme: StyleTheme
+  addressOrHours: string
+  paymentMethods: string[]
+  logoDataUrl?: string
+
+  // Dynamic vocabulary tailored to the merchant's business
+  catalogTitle: string
+  itemSingular: string
+  itemPlural: string
+  orderAction: string
+  featuredBadge: string
+  categories: string[]
+
+  // Modular sections & content
+  sectionOrder: SectionKey[]
+  hiddenSections: SectionKey[]
+
+  promoText: string
+  promoBgColor: string
+
+  heroBadge: string
   heroTitle: string
   heroSubtitle: string
   buttonText: string
-  buttonBgColor: string
-  accentColor: string
-  brandColor: string
-  titleColor: string
-  fontFamily: 'sans' | 'serif' | 'display'
-  fontSize: 'sm' | 'md' | 'lg'
-  cardSize: 'compact' | 'normal' | 'large'
-  cardElevation: boolean
-  sectionOrder: SectionKey[]
-  hiddenSections: SectionKey[]
+  secondaryButtonText?: string
+  heroImageDataUrl?: string
+
+  highlights: HighlightItem[]
+
+  storyTitle: string
+  storyText: string
+  storyImageDataUrl?: string
+
+  testimonials: TestimonialItem[]
+
+  contactTitle: string
+
+  // User-created catalog (starts empty!)
   items: CatalogItem[]
+
+  // Free visual tokens molded by AI tools & direct manipulation
+  design: DesignTokens
+  lastMoldedSummary?: string
 }
 
 export interface ProjectState {
   version: number
   currentStep: StepNumber
-  businessType: BusinessType | null
   activeBranch: ActiveBranch
   hasAlternativeBranch: boolean
   branches: {

@@ -1,12 +1,17 @@
 import {
   BranchSiteState,
-  BusinessType,
+  CardRadius,
+  CardStyle,
   CatalogItem,
-  PersonalityTone,
-  SelectedElementKey,
-  StyleTheme
+  CatalogLayout,
+  FontScale,
+  FontStyle,
+  HeroLayout,
+  SectionKey,
+  SectionSpacing,
+  SelectedElementKey
 } from '@/components/ai-builder/types'
-import { RUBRO_TEMPLATES } from '@/components/ai-builder/rubroConfig'
+import { getContrastTextColor } from '@/components/ai-builder/utils'
 
 const GEMINI_KEY_STORAGE = 'makit_gemini_api_key'
 const GEMINI_MODEL_STORAGE = 'makit_gemini_model'
@@ -148,12 +153,27 @@ async function discoverCandidateModels(apiKey: string): Promise<string[]> {
   return ordered.length > 0 ? ordered : PREFERRED_MODELS
 }
 
+interface GeminiFunctionCall {
+  name: string
+  args?: Record<string, unknown>
+}
+
 interface GeminiPart {
   text?: string
   inlineData?: {
     mimeType: string
     data: string
   }
+  functionCall?: GeminiFunctionCall
+  functionResponse?: {
+    name: string
+    response: Record<string, unknown>
+  }
+}
+
+interface GeminiContent {
+  role: 'user' | 'model'
+  parts: GeminiPart[]
 }
 
 function extractJsonFromText<T>(rawText: string): T {
@@ -183,45 +203,10 @@ async function postGenerateContent(
   )
 }
 
-async function callGeminiJSON<T>(params: {
-  systemInstruction: string
-  prompt: string
-  imageDataUrl?: string
-  temperature?: number
-}): Promise<T> {
+async function executeGeminiRequest(body: Record<string, unknown>): Promise<Record<string, unknown>> {
   const apiKey = getGeminiApiKey()
   if (!apiKey) {
     throw new GeminiNotConfiguredError()
-  }
-
-  const parts: GeminiPart[] = [{ text: params.prompt }]
-
-  if (params.imageDataUrl && params.imageDataUrl.startsWith('data:image/')) {
-    const match = params.imageDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/)
-    if (match) {
-      parts.push({
-        inlineData: {
-          mimeType: match[1],
-          data: match[2]
-        }
-      })
-    }
-  }
-
-  const requestBody: Record<string, unknown> = {
-    systemInstruction: {
-      parts: [{ text: params.systemInstruction }]
-    },
-    contents: [
-      {
-        role: 'user',
-        parts
-      }
-    ],
-    generationConfig: {
-      temperature: params.temperature ?? 0.75,
-      responseMimeType: 'application/json'
-    }
   }
 
   const cached = getCachedModel()
@@ -230,20 +215,14 @@ async function callGeminiJSON<T>(params: {
   let lastResponse: Response | null = null
   for (let i = 0; i < candidates.length; i++) {
     const modelName = candidates[i]
-    const res = await postGenerateContent(apiKey, modelName, requestBody)
+    const res = await postGenerateContent(apiKey, modelName, body)
 
     if (res.ok) {
       setCachedModel(modelName)
-      const data = await res.json()
-      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text
-      if (!text) {
-        throw new Error('Gemini no devolvió contenido utilizable. Intenta de nuevo.')
-      }
-      return extractJsonFromText<T>(text)
+      return (await res.json()) as Record<string, unknown>
     }
 
     lastResponse = res
-    // If cached model returned 404, refresh candidate list from API once
     if (res.status === 404 && cached && i === 0) {
       setCachedModel('')
       const discovered = await discoverCandidateModels(apiKey)
@@ -268,6 +247,51 @@ async function callGeminiJSON<T>(params: {
   const errJson = lastResponse ? await lastResponse.json().catch(() => null) : null
   const errDetail = errJson?.error?.message || `código ${lastResponse?.status ?? 'desconocido'}`
   throw new Error(`No se pudo generar con Gemini (${errDetail}).`)
+}
+
+async function callGeminiJSON<T>(params: {
+  systemInstruction: string
+  prompt: string
+  imageDataUrl?: string
+  temperature?: number
+}): Promise<T> {
+  const parts: GeminiPart[] = [{ text: params.prompt }]
+
+  if (params.imageDataUrl && params.imageDataUrl.startsWith('data:image/')) {
+    const match = params.imageDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/)
+    if (match) {
+      parts.push({
+        inlineData: {
+          mimeType: match[1],
+          data: match[2]
+        }
+      })
+    }
+  }
+
+  const data = await executeGeminiRequest({
+    systemInstruction: {
+      parts: [{ text: params.systemInstruction }]
+    },
+    contents: [
+      {
+        role: 'user',
+        parts
+      }
+    ],
+    generationConfig: {
+      temperature: params.temperature ?? 0.75,
+      responseMimeType: 'application/json'
+    }
+  })
+
+  const candidates = data.candidates as { content?: { parts?: GeminiPart[] } }[] | undefined
+  const text = candidates?.[0]?.content?.parts?.[0]?.text
+  if (!text) {
+    throw new Error('Gemini no devolvió contenido utilizable. Intenta de nuevo.')
+  }
+
+  return extractJsonFromText<T>(text)
 }
 
 export async function testGeminiConnection(
@@ -321,128 +345,763 @@ export async function testGeminiConnection(
   }
 }
 
-const SYSTEM_BASE = `Eres Makit IA, un diseñador y redactor comercial experto en ayudar a pequeños comerciantes y emprendedores de Perú y Latinoamérica a crear su página web de ventas por WhatsApp.
+const SYSTEM_BASE = `Eres Makit IA, un diseñador web y director creativo experto en ayudar a pequeños comerciantes de Perú y Latinoamérica a construir una página web única y profesional.
 Reglas obligatorias:
-- Escribe en español natural, cálido, claro y orientado a vender sin sonar robótico ni usar jerga de marketing compleja.
-- Usa precios realistas en Soles peruanos (S/.) cuando se soliciten precios.
-- Devuelve SIEMPRE JSON válido exactamente con la estructura pedida.`
+- Tienes total libertad creativa para moldear colores, gradientes, tipografías, distribuciones, secciones y textos usando las herramientas disponibles.
+- Nunca inventes productos falsos en el catálogo si no te lo piden explícitamente; el catálogo es trabajo del dueño.
+- Cuida siempre el contraste entre texto y fondo (ej. fondo oscuro = texto claro; fondo claro = texto oscuro).
+- Escribe en español natural, cercano y vendedor, sin jerga técnica.`
 
-export interface InitialAISitePayload {
-  heroTitle: string
-  slogan: string
-  buttonText: string
-  recommendedTheme: StyleTheme
-  items: {
-    name: string
-    price: number
-    description: string
-    category: string
-    isFeatured: boolean
-    imageKey: string
-  }[]
+// =========================================================================
+// DESIGN TOOLS (FUNCTION DECLARATIONS) THAT GIVE GEMINI AGENCY OVER THE UI
+// =========================================================================
+
+const MAKIT_DESIGN_TOOLS = [
+  {
+    name: 'set_color_palette',
+    description:
+      'Define libremente toda la paleta de colores de la página web (fondos, tarjetas, portada/gradiente, textos y color de acento/botones) asegurando contraste legible.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        pageBg: { type: 'STRING', description: 'Hex del fondo general de la web (ej: #fffdf9, #0b0f19, #f4f7f5).' },
+        surfaceBg: { type: 'STRING', description: 'Hex del fondo de tarjetas y bloques (ej: #ffffff, #141b2d).' },
+        navbarBg: { type: 'STRING', description: 'Hex de la barra superior de marca.' },
+        navbarTextColor: { type: 'STRING', description: 'Hex del texto en la barra superior.' },
+        heroBg: {
+          type: 'STRING',
+          description: 'Hex sólido o linear-gradient CSS para el fondo de portada (ej: linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%)).'
+        },
+        heroTextColor: { type: 'STRING', description: 'Hex legible para títulos sobre heroBg.' },
+        textColor: { type: 'STRING', description: 'Hex del texto principal sobre pageBg y surfaceBg.' },
+        mutedTextColor: { type: 'STRING', description: 'Hex del texto secundario.' },
+        accentColor: { type: 'STRING', description: 'Hex vibrante principal para botones, precios y detalles.' },
+        borderColor: { type: 'STRING', description: 'Hex suave para bordes.' }
+      },
+      required: ['pageBg', 'surfaceBg', 'heroBg', 'heroTextColor', 'textColor', 'accentColor']
+    }
+  },
+  {
+    name: 'set_layout_and_typography',
+    description:
+      'Moldea la distribución visual, tipografía, redondez, estilo de tarjetas y espaciado de la página web.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        heroLayout: {
+          type: 'STRING',
+          enum: ['centered', 'split-left', 'banner-card', 'minimal'],
+          description: 'Distribución de la portada.'
+        },
+        catalogLayout: {
+          type: 'STRING',
+          enum: ['grid-2', 'list', 'grid-3', 'showcase'],
+          description: 'Forma de mostrar los productos o servicios.'
+        },
+        cardRadius: {
+          type: 'STRING',
+          enum: ['sharp', 'medium', 'rounded', 'pill']
+        },
+        cardStyle: {
+          type: 'STRING',
+          enum: ['outlined', 'elevated', 'soft', 'minimal']
+        },
+        fontStyle: {
+          type: 'STRING',
+          enum: ['sans', 'serif', 'display', 'rounded']
+        },
+        fontScale: {
+          type: 'STRING',
+          enum: ['compact', 'normal', 'large']
+        },
+        sectionSpacing: {
+          type: 'STRING',
+          enum: ['compact', 'normal', 'airy']
+        },
+        cardElevation: {
+          type: 'BOOLEAN',
+          description: 'Si las tarjetas tienen efecto de elevación suave.'
+        }
+      },
+      required: ['heroLayout', 'catalogLayout', 'cardRadius', 'cardStyle', 'fontStyle']
+    }
+  },
+  {
+    name: 'configure_sections',
+    description:
+      'Define qué secciones modulares aparecen en la web y en qué orden.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        sectionOrder: {
+          type: 'ARRAY',
+          items: {
+            type: 'STRING',
+            enum: ['promoBanner', 'hero', 'highlights', 'catalog', 'story', 'testimonials', 'contact']
+          },
+          description: 'Lista ordenada de bloques visibles en la página.'
+        },
+        hiddenSections: {
+          type: 'ARRAY',
+          items: {
+            type: 'STRING',
+            enum: ['promoBanner', 'hero', 'highlights', 'catalog', 'story', 'testimonials', 'contact']
+          }
+        }
+      },
+      required: ['sectionOrder']
+    }
+  },
+  {
+    name: 'update_hero_content',
+    description: 'Redacta o cambia la etiqueta superior, título principal, subtítulo y botón de la portada.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        heroBadge: { type: 'STRING', description: 'Etiqueta corta encima del título (2-5 palabras).' },
+        heroTitle: { type: 'STRING', description: 'Titular principal atractivo (máximo 8 palabras).' },
+        heroSubtitle: { type: 'STRING', description: 'Subtítulo claro y vendedor (máximo 18 palabras).' },
+        buttonText: { type: 'STRING', description: 'Texto del botón principal (2-4 palabras).' },
+        secondaryButtonText: { type: 'STRING', description: 'Opcional, botón secundario corto o vacío.' }
+      },
+      required: ['heroTitle', 'heroSubtitle', 'buttonText']
+    }
+  },
+  {
+    name: 'set_promo_banner',
+    description: 'Configura la franja superior de anuncio o promoción.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        promoText: { type: 'STRING', description: 'Mensaje corto con 1 emoji para la barra superior.' },
+        promoBgColor: { type: 'STRING', description: 'Color hex de fondo para la franja.' }
+      },
+      required: ['promoText', 'promoBgColor']
+    }
+  },
+  {
+    name: 'set_highlights',
+    description: 'Define 3 beneficios o puntos fuertes clave del negocio (tarjetas de confianza).',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        highlights: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              emoji: { type: 'STRING' },
+              title: { type: 'STRING' },
+              detail: { type: 'STRING' }
+            },
+            required: ['emoji', 'title', 'detail']
+          }
+        }
+      },
+      required: ['highlights']
+    }
+  },
+  {
+    name: 'set_story_section',
+    description: 'Redacta la sección de historia o sobre nosotros del negocio.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        storyTitle: { type: 'STRING' },
+        storyText: { type: 'STRING' }
+      },
+      required: ['storyTitle', 'storyText']
+    }
+  },
+  {
+    name: 'set_testimonials',
+    description: 'Crea 2 opiniones realistas de ejemplo de clientes para inspirar confianza (editable por el dueño).',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        testimonials: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              author: { type: 'STRING' },
+              quote: { type: 'STRING' }
+            },
+            required: ['author', 'quote']
+          }
+        }
+      },
+      required: ['testimonials']
+    }
+  },
+  {
+    name: 'configure_catalog_vocabulary',
+    description:
+      'Adapta el título del catálogo, palabras clave y categorías al giro exacto del negocio sin agregar ítems falsos.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        catalogTitle: { type: 'STRING', description: 'Ej: Nuestra Carta, Servicios y Tarifas, Colección.' },
+        itemSingular: { type: 'STRING', description: 'Ej: plato, corte, torta, prenda, servicio.' },
+        itemPlural: { type: 'STRING', description: 'Ej: platos, cortes, tortas, prendas, servicios.' },
+        orderAction: { type: 'STRING', description: 'Texto del botón en cada tarjeta (Ej: Pedir ahora, Reservar cita).' },
+        featuredBadge: { type: 'STRING', description: 'Insignia de destacado (Ej: Más pedido, Favorito).' },
+        categories: {
+          type: 'ARRAY',
+          items: { type: 'STRING' },
+          description: '2 a 4 categorías naturales para ordenar su catálogo.'
+        }
+      },
+      required: ['catalogTitle', 'itemSingular', 'itemPlural', 'orderAction', 'categories']
+    }
+  },
+  {
+    name: 'set_contact_details',
+    description: 'Personaliza el título de contacto y métodos de pago sugeridos.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        contactTitle: { type: 'STRING' },
+        paymentMethods: {
+          type: 'ARRAY',
+          items: { type: 'STRING' }
+        }
+      },
+      required: ['contactTitle']
+    }
+  }
+]
+
+const TOOL_LABELS: Record<string, string> = {
+  set_color_palette: 'paleta de colores',
+  set_layout_and_typography: 'distribución y letra',
+  configure_sections: 'secciones de la página',
+  update_hero_content: 'portada y textos',
+  set_promo_banner: 'franja de anuncio',
+  set_highlights: 'puntos fuertes',
+  set_story_section: 'historia del negocio',
+  set_testimonials: 'opiniones',
+  configure_catalog_vocabulary: 'estructura del catálogo',
+  set_contact_details: 'bloque de contacto'
 }
 
-/**
- * Invisible prompt #1: Builds an entire first draft of the merchant's website
- * from simple answers (rubro, concept, name, personality) without asking for prompts.
- */
-export async function generateInitialSiteWithAI(input: {
-  businessType: BusinessType
-  businessName: string
-  businessConcept: string
-  personalityTone: PersonalityTone
-}): Promise<InitialAISitePayload> {
-  const tpl = RUBRO_TEMPLATES[input.businessType]
-  const validKeys = tpl.galleryOptions.map((g) => g.image.replace('illustration:', ''))
-  const toneLabels: Record<PersonalityTone, string> = {
-    cercano: 'cálido, amigable, familiar y cercano',
-    moderno: 'fresco, limpio, ordenado y profesional',
-    promocional: 'llamativo, directo, energético y enfocado en ofertas/combos',
-    tradicional: 'artesanal, clásico, con historia y mucha confianza'
+function safeHex(val: unknown, fallback: string): string {
+  if (typeof val !== 'string') return fallback
+  const v = val.trim()
+  return /^#[0-9a-fA-F]{3,8}$/.test(v) ? v : fallback
+}
+
+function applyToolCallToBranch(
+  branch: BranchSiteState,
+  toolName: string,
+  args: Record<string, unknown> = {}
+): BranchSiteState {
+  const next: BranchSiteState = {
+    ...branch,
+    design: { ...branch.design },
+    sectionOrder: [...branch.sectionOrder],
+    hiddenSections: [...branch.hiddenSections],
+    categories: [...branch.categories],
+    paymentMethods: [...branch.paymentMethods],
+    highlights: branch.highlights.map((h) => ({ ...h })),
+    testimonials: branch.testimonials.map((t) => ({ ...t })),
+    items: branch.items.map((i) => ({ ...i }))
   }
 
+  switch (toolName) {
+    case 'set_color_palette': {
+      const pageBg = safeHex(args.pageBg, next.design.pageBg)
+      const surfaceBg = safeHex(args.surfaceBg, next.design.surfaceBg)
+      const accentColor = safeHex(args.accentColor, next.design.accentColor)
+      const rawHeroBg = typeof args.heroBg === 'string' && args.heroBg.trim() ? args.heroBg.trim() : next.design.heroBg
+      const heroTextColor =
+        typeof args.heroTextColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(args.heroTextColor.trim())
+          ? args.heroTextColor.trim()
+          : rawHeroBg.startsWith('#')
+          ? getContrastTextColor(rawHeroBg)
+          : next.design.heroTextColor
+
+      const textColor =
+        pageBg.length === 7
+          ? safeHex(args.textColor, getContrastTextColor(pageBg))
+          : safeHex(args.textColor, next.design.textColor)
+
+      const navbarBg = safeHex(args.navbarBg, surfaceBg)
+      const navbarTextColor =
+        navbarBg.length === 7
+          ? safeHex(args.navbarTextColor, getContrastTextColor(navbarBg))
+          : safeHex(args.navbarTextColor, textColor)
+
+      next.design = {
+        ...next.design,
+        pageBg,
+        surfaceBg,
+        navbarBg,
+        navbarTextColor,
+        heroBg: rawHeroBg,
+        heroTextColor,
+        textColor,
+        mutedTextColor: safeHex(args.mutedTextColor, next.design.mutedTextColor),
+        accentColor,
+        borderColor: safeHex(args.borderColor, next.design.borderColor)
+      }
+      break
+    }
+
+    case 'set_layout_and_typography': {
+      const heroLayouts: HeroLayout[] = ['centered', 'split-left', 'banner-card', 'minimal']
+      const catalogLayouts: CatalogLayout[] = ['grid-2', 'list', 'grid-3', 'showcase']
+      const radii: CardRadius[] = ['sharp', 'medium', 'rounded', 'pill']
+      const styles: CardStyle[] = ['outlined', 'elevated', 'soft', 'minimal']
+      const fonts: FontStyle[] = ['sans', 'serif', 'display', 'rounded']
+      const scales: FontScale[] = ['compact', 'normal', 'large']
+      const spacings: SectionSpacing[] = ['compact', 'normal', 'airy']
+
+      if (heroLayouts.includes(args.heroLayout as HeroLayout)) {
+        next.design.heroLayout = args.heroLayout as HeroLayout
+      }
+      if (catalogLayouts.includes(args.catalogLayout as CatalogLayout)) {
+        next.design.catalogLayout = args.catalogLayout as CatalogLayout
+      }
+      if (radii.includes(args.cardRadius as CardRadius)) {
+        next.design.cardRadius = args.cardRadius as CardRadius
+      }
+      if (styles.includes(args.cardStyle as CardStyle)) {
+        next.design.cardStyle = args.cardStyle as CardStyle
+      }
+      if (fonts.includes(args.fontStyle as FontStyle)) {
+        next.design.fontStyle = args.fontStyle as FontStyle
+      }
+      if (scales.includes(args.fontScale as FontScale)) {
+        next.design.fontScale = args.fontScale as FontScale
+      }
+      if (spacings.includes(args.sectionSpacing as SectionSpacing)) {
+        next.design.sectionSpacing = args.sectionSpacing as SectionSpacing
+      }
+      if (typeof args.cardElevation === 'boolean') {
+        next.design.cardElevation = args.cardElevation
+      }
+      break
+    }
+
+    case 'configure_sections': {
+      const valid: SectionKey[] = [
+        'promoBanner',
+        'hero',
+        'highlights',
+        'catalog',
+        'story',
+        'testimonials',
+        'contact'
+      ]
+      if (Array.isArray(args.sectionOrder)) {
+        const cleaned = args.sectionOrder.filter((s): s is SectionKey =>
+          valid.includes(s as SectionKey)
+        )
+        if (!cleaned.includes('catalog')) cleaned.push('catalog')
+        if (!cleaned.includes('contact')) cleaned.push('contact')
+        next.sectionOrder = Array.from(new Set(cleaned))
+      }
+      if (Array.isArray(args.hiddenSections)) {
+        next.hiddenSections = args.hiddenSections.filter((s): s is SectionKey =>
+          valid.includes(s as SectionKey)
+        )
+      }
+      break
+    }
+
+    case 'update_hero_content': {
+      if (typeof args.heroBadge === 'string') next.heroBadge = args.heroBadge
+      if (typeof args.heroTitle === 'string' && args.heroTitle.trim()) {
+        next.heroTitle = args.heroTitle.trim()
+      }
+      if (typeof args.heroSubtitle === 'string') next.heroSubtitle = args.heroSubtitle.trim()
+      if (typeof args.buttonText === 'string' && args.buttonText.trim()) {
+        next.buttonText = args.buttonText.trim()
+      }
+      if (typeof args.secondaryButtonText === 'string') {
+        next.secondaryButtonText = args.secondaryButtonText.trim()
+      }
+      break
+    }
+
+    case 'set_promo_banner': {
+      if (typeof args.promoText === 'string' && args.promoText.trim()) {
+        next.promoText = args.promoText.trim()
+      }
+      if (typeof args.promoBgColor === 'string') {
+        next.promoBgColor = safeHex(args.promoBgColor, next.promoBgColor)
+      }
+      if (!next.sectionOrder.includes('promoBanner')) {
+        next.sectionOrder = ['promoBanner', ...next.sectionOrder]
+      }
+      next.hiddenSections = next.hiddenSections.filter((s) => s !== 'promoBanner')
+      break
+    }
+
+    case 'set_highlights': {
+      if (Array.isArray(args.highlights)) {
+        next.highlights = args.highlights.slice(0, 4).map((raw, idx) => {
+          const item = raw as { emoji?: string; title?: string; detail?: string }
+          return {
+            id: `hl-${Date.now().toString(36)}-${idx}`,
+            emoji: (item.emoji || '✨').slice(0, 4),
+            title: item.title || 'Beneficio',
+            detail: item.detail || ''
+          }
+        })
+        if (!next.sectionOrder.includes('highlights')) {
+          const heroIdx = next.sectionOrder.indexOf('hero')
+          next.sectionOrder.splice(heroIdx >= 0 ? heroIdx + 1 : 0, 0, 'highlights')
+        }
+        next.hiddenSections = next.hiddenSections.filter((s) => s !== 'highlights')
+      }
+      break
+    }
+
+    case 'set_story_section': {
+      if (typeof args.storyTitle === 'string' && args.storyTitle.trim()) {
+        next.storyTitle = args.storyTitle.trim()
+      }
+      if (typeof args.storyText === 'string' && args.storyText.trim()) {
+        next.storyText = args.storyText.trim()
+      }
+      if (!next.sectionOrder.includes('story')) {
+        const contactIdx = next.sectionOrder.indexOf('contact')
+        next.sectionOrder.splice(
+          contactIdx >= 0 ? contactIdx : next.sectionOrder.length,
+          0,
+          'story'
+        )
+      }
+      next.hiddenSections = next.hiddenSections.filter((s) => s !== 'story')
+      break
+    }
+
+    case 'set_testimonials': {
+      if (Array.isArray(args.testimonials)) {
+        next.testimonials = args.testimonials.slice(0, 3).map((raw, idx) => {
+          const t = raw as { author?: string; quote?: string }
+          return {
+            id: `test-${Date.now().toString(36)}-${idx}`,
+            author: t.author || 'Cliente',
+            quote: t.quote || ''
+          }
+        })
+        if (!next.sectionOrder.includes('testimonials')) {
+          const contactIdx = next.sectionOrder.indexOf('contact')
+          next.sectionOrder.splice(
+            contactIdx >= 0 ? contactIdx : next.sectionOrder.length,
+            0,
+            'testimonials'
+          )
+        }
+        next.hiddenSections = next.hiddenSections.filter((s) => s !== 'testimonials')
+      }
+      break
+    }
+
+    case 'configure_catalog_vocabulary': {
+      if (typeof args.catalogTitle === 'string' && args.catalogTitle.trim()) {
+        next.catalogTitle = args.catalogTitle.trim()
+      }
+      if (typeof args.itemSingular === 'string' && args.itemSingular.trim()) {
+        next.itemSingular = args.itemSingular.trim().toLowerCase()
+      }
+      if (typeof args.itemPlural === 'string' && args.itemPlural.trim()) {
+        next.itemPlural = args.itemPlural.trim().toLowerCase()
+      }
+      if (typeof args.orderAction === 'string' && args.orderAction.trim()) {
+        next.orderAction = args.orderAction.trim()
+      }
+      if (typeof args.featuredBadge === 'string' && args.featuredBadge.trim()) {
+        next.featuredBadge = args.featuredBadge.trim()
+      }
+      if (Array.isArray(args.categories) && args.categories.length > 0) {
+        next.categories = args.categories
+          .map((c) => String(c).trim())
+          .filter(Boolean)
+          .slice(0, 5)
+      }
+      break
+    }
+
+    case 'set_contact_details': {
+      if (typeof args.contactTitle === 'string' && args.contactTitle.trim()) {
+        next.contactTitle = args.contactTitle.trim()
+      }
+      if (Array.isArray(args.paymentMethods) && args.paymentMethods.length > 0) {
+        next.paymentMethods = args.paymentMethods.map((p) => String(p).trim()).filter(Boolean)
+      }
+      break
+    }
+  }
+
+  return next
+}
+
+async function runGeminiToolLoop(params: {
+  branch: BranchSiteState
+  prompt: string
+  allowedTools?: string[]
+  maxTurns?: number
+}): Promise<{ branch: BranchSiteState; appliedLabels: string[]; summary: string }> {
+  let workingBranch: BranchSiteState = {
+    ...params.branch,
+    design: { ...params.branch.design }
+  }
+  const appliedToolNames: string[] = []
+  let finalSummary = ''
+
+  const contents: GeminiContent[] = [
+    {
+      role: 'user',
+      parts: [{ text: params.prompt }]
+    }
+  ]
+
+  const turns = params.maxTurns ?? 3
+  const filteredDecls = params.allowedTools
+    ? MAKIT_DESIGN_TOOLS.filter((t) => params.allowedTools!.includes(t.name))
+    : MAKIT_DESIGN_TOOLS
+
+  for (let turn = 0; turn < turns; turn++) {
+    const resData = await executeGeminiRequest({
+      systemInstruction: {
+        parts: [
+          {
+            text: `${SYSTEM_BASE}
+Cuando uses herramientas, invoca varias en paralelo en un mismo turno para moldear la web de forma completa y coherente.`
+          }
+        ]
+      },
+      contents,
+      tools: [{ functionDeclarations: filteredDecls }],
+      toolConfig: {
+        functionCallingConfig: {
+          mode: turn === 0 ? 'ANY' : 'AUTO',
+          ...(turn === 0 && params.allowedTools
+            ? { allowedFunctionNames: params.allowedTools }
+            : {})
+        }
+      },
+      generationConfig: {
+        temperature: 0.85
+      }
+    })
+
+    const candidates = resData.candidates as { content?: GeminiContent }[] | undefined
+    const modelContent = candidates?.[0]?.content
+    if (!modelContent || !Array.isArray(modelContent.parts)) break
+
+    contents.push(modelContent)
+
+    const functionCalls = modelContent.parts
+      .map((p) => p.functionCall)
+      .filter((fc): fc is GeminiFunctionCall => Boolean(fc && fc.name))
+
+    const textParts = modelContent.parts
+      .map((p) => p.text)
+      .filter((t): t is string => Boolean(t))
+    if (textParts.length > 0) {
+      finalSummary = textParts.join(' ').trim()
+    }
+
+    if (functionCalls.length === 0) {
+      break
+    }
+
+    const responseParts: GeminiPart[] = []
+    for (const fc of functionCalls) {
+      workingBranch = applyToolCallToBranch(workingBranch, fc.name, fc.args || {})
+      if (!appliedToolNames.includes(fc.name)) {
+        appliedToolNames.push(fc.name)
+      }
+      responseParts.push({
+        functionResponse: {
+          name: fc.name,
+          response: { ok: true, status: 'applied_to_live_canvas' }
+        }
+      })
+    }
+
+    contents.push({
+      role: 'user',
+      parts: responseParts
+    })
+  }
+
+  const appliedLabels = appliedToolNames.map((n) => TOOL_LABELS[n] || n)
+  workingBranch.lastMoldedSummary =
+    appliedLabels.length > 0
+      ? `Moldeado por IA: ${appliedLabels.join(', ')}`
+      : workingBranch.lastMoldedSummary
+
+  return {
+    branch: workingBranch,
+    appliedLabels,
+    summary: finalSummary
+  }
+}
+
+// =========================================================================
+// PUBLIC ZERO-PROMPT AI CAPABILITIES
+// =========================================================================
+
+/**
+ * Molds an entire custom website visually using Gemini's design tools.
+ * Intentionally leaves `items` empty so the merchant builds their own catalog.
+ */
+export async function moldInitialSiteWithAI(
+  branch: BranchSiteState
+): Promise<{ branch: BranchSiteState; appliedLabels: string[] }> {
   const invisiblePrompt = `
-Un comerciante pequeño quiere crear su página web. Sus datos son:
-- Rubro general: ${tpl.label}
-- Lo que vende o describe: "${input.businessConcept || tpl.description}"
-- Nombre del negocio: "${input.businessName || tpl.defaultBusinessName}"
-- Personalidad elegida: ${toneLabels[input.personalityTone]}
-- Categorías sugeridas: ${tpl.defaultCategories.join(', ')}
-- Claves visuales disponibles para los ítems (elige la más cercana para cada uno): ${validKeys.join(', ')}
+Un pequeño comerciante quiere crear su página web desde cero.
+Datos que compartió:
+- Nombre del negocio: "${branch.businessName || 'Mi Negocio'}"
+- Qué ofrece o vende: "${branch.businessConcept || 'Negocio local de venta y atención directa por WhatsApp'}"
+- Vibra / estilo que le atrae: "${branch.personalityMood || 'Moderno y limpio'}"
+- Horario / zona: "${branch.addressOrHours || 'No especificado'}"
 
-Genera:
-1. "heroTitle": Titular corto y potente para la portada (máximo 7 palabras).
-2. "slogan": Subtítulo/eslogan claro que explique su valor y cómo pedir (máximo 15 palabras).
-3. "buttonText": Texto corto para el botón principal (2 a 4 palabras, ej. "Pedir por WhatsApp", "Ver carta", "Agendar cita").
-4. "recommendedTheme": Uno de ["moderno", "rustico", "urbano"] que mejor encaje con la personalidad y el negocio.
-5. "items": Lista de 4 productos o servicios realistas específicamente acordes a "${input.businessConcept || tpl.label}" (NO copies genéricos si el comerciante especificó un giro concreto como pollería, pastelería, barbería, etc.). Cada ítem debe tener:
-   - "name": nombre atractivo del ${tpl.terms.itemSingular}
-   - "price": número realista en soles (ej: 25, 38, 50)
-   - "description": descripción breve y vendedora de máximo 22 palabras
-   - "category": una de [${tpl.defaultCategories.map((c) => `"${c}"`).join(', ')}]
-   - "isFeatured": true para los 2 más atractivos, false para los demás
-   - "imageKey": una de [${validKeys.map((k) => `"${k}"`).join(', ')}]
+Usa TUS HERRAMIENTAS DE DISEÑO (llama múltiples en paralelo) para moldear toda la apariencia y estructura de su web:
+1. "set_color_palette": Crea una paleta de colores única y armoniosa para ESTE tipo de negocio (por ejemplo, tonos cálidos crema/terracota para panadería, verdes frescos para florería, oscuro elegante para barbería, etc. — nunca uses siempre los mismos colores).
+2. "set_layout_and_typography": Elige el heroLayout, catalogLayout, cardRadius, cardStyle y fontStyle ideales.
+3. "update_hero_content": Escribe heroBadge, heroTitle, heroSubtitle y buttonText específicos para su giro y nombre.
+4. "set_promo_banner" y "set_highlights": Crea una franja superior útil y 3 puntos fuertes reales para su tipo de negocio.
+5. "set_story_section": Escribe una breve presentación ("Sobre nosotros") cercana y auténtica.
+6. "configure_catalog_vocabulary": Adapta catalogTitle, itemSingular, itemPlural, orderAction y categories a su giro (NO crees productos falsos; el catálogo lo llenará la persona).
+7. "configure_sections": Ordena las secciones que mejor luzcan (ej. promoBanner, hero, highlights, catalog, story, contact).
 
-Devuelve únicamente JSON con esa estructura exacta.`
+Ejecuta las herramientas ahora y luego resume brevemente en 1 línea qué estilo creaste.`
 
-  return callGeminiJSON<InitialAISitePayload>({
-    systemInstruction: SYSTEM_BASE,
+  const res = await runGeminiToolLoop({
+    branch,
     prompt: invisiblePrompt,
-    temperature: 0.8
+    maxTurns: 3
   })
+
+  return { branch: res.branch, appliedLabels: res.appliedLabels }
 }
 
 /**
- * Invisible prompt #2: Context-aware 3 suggestions when the user selects any block
- * in the live preview and taps an intention chip (no prompt writing required).
+ * Freely molds a selected section OR the overall visual design via AI tools
+ * when the user taps an intention chip on the canvas / companion.
+ */
+export async function moldElementOrStyleWithAI(input: {
+  branch: BranchSiteState
+  element: SelectedElementKey | 'wholePage'
+  intent: string
+}): Promise<{ branch: BranchSiteState; appliedLabels: string[] }> {
+  const b = input.branch
+
+  const toolHintsByElement: Record<string, string[]> = {
+    wholePage: [
+      'set_color_palette',
+      'set_layout_and_typography',
+      'configure_sections',
+      'update_hero_content'
+    ],
+    navbar: ['set_color_palette'],
+    brand: ['set_color_palette'],
+    promoBanner: ['set_promo_banner'],
+    heroSection: ['set_color_palette', 'set_layout_and_typography', 'update_hero_content'],
+    heroBadge: ['update_hero_content'],
+    heroTitle: ['update_hero_content'],
+    heroSubtitle: ['update_hero_content'],
+    ctaButton: ['update_hero_content', 'set_color_palette'],
+    highlightsSection: ['set_highlights', 'set_layout_and_typography'],
+    catalogSection: ['configure_catalog_vocabulary', 'set_layout_and_typography', 'set_color_palette'],
+    storySection: ['set_story_section'],
+    testimonialsSection: ['set_testimonials'],
+    contactSection: ['set_contact_details']
+  }
+
+  const allowedTools = toolHintsByElement[input.element] || toolHintsByElement.wholePage
+
+  const invisiblePrompt = `
+El comerciante está editando directamente su página web y seleccionó: "${input.element}".
+Contexto actual de su web:
+- Nombre: "${b.businessName || 'Mi Negocio'}"
+- Giro: "${b.businessConcept || 'Comercio local'}"
+- Paleta actual: pageBg=${b.design.pageBg}, heroBg=${b.design.heroBg}, accent=${b.design.accentColor}
+- Layout actual: heroLayout=${b.design.heroLayout}, catalogLayout=${b.design.catalogLayout}, font=${b.design.fontStyle}, cardStyle=${b.design.cardStyle}
+- Hero actual: badge="${b.heroBadge}" | título="${b.heroTitle}" | subtítulo="${b.heroSubtitle}" | botón="${b.buttonText}"
+- Secciones actuales: ${b.sectionOrder.join(', ')}
+
+Intención elegida por la persona (sin escribir prompt): "${input.intent}".
+
+Usa las herramientas disponibles para transformar visualmente y/o redactar lo necesario cumpliendo exactamente esa intención, respetando la identidad real de su negocio.`
+
+  const res = await runGeminiToolLoop({
+    branch: b,
+    prompt: invisiblePrompt,
+    allowedTools,
+    maxTurns: 2
+  })
+
+  return { branch: res.branch, appliedLabels: res.appliedLabels }
+}
+
+/**
+ * Generates 3 tailored text alternatives for whichever text element is clicked.
  */
 export async function generateElementSuggestionsWithAI(input: {
   element: SelectedElementKey
   intent: string
   branch: BranchSiteState
-  businessType: BusinessType
 }): Promise<string[]> {
-  const tpl = RUBRO_TEMPLATES[input.businessType]
-  const itemNames = input.branch.items.slice(0, 5).map((i) => i.name).join(', ')
+  const b = input.branch
+  const itemNames = b.items.slice(0, 5).map((i) => i.name).join(', ')
 
   const fieldContextMap: Record<string, { fieldName: string; currentValue: string; rule: string }> = {
     brand: {
-      fieldName: 'Etiqueta o subtítulo corto junto a la marca',
-      currentValue: input.branch.businessName,
-      rule: 'Mantén la esencia del nombre del negocio si ya tiene uno, máximo 4 palabras.'
+      fieldName: 'Nombre o firma de marca',
+      currentValue: b.businessName,
+      rule: 'Mantén la esencia de su nombre comercial, máximo 4 palabras.'
+    },
+    promoBanner: {
+      fieldName: 'Franja superior de anuncio',
+      currentValue: b.promoText,
+      rule: '1 frase corta con 1 emoji, máximo 10 palabras.'
+    },
+    heroBadge: {
+      fieldName: 'Etiqueta superior de portada',
+      currentValue: b.heroBadge,
+      rule: '2 a 5 palabras cortas.'
     },
     heroTitle: {
       fieldName: 'Título principal de la portada',
-      currentValue: input.branch.heroTitle,
-      rule: 'Máximo 7 palabras, directo y atractivo.'
+      currentValue: b.heroTitle,
+      rule: 'Máximo 8 palabras, potente y claro.'
     },
     heroSubtitle: {
-      fieldName: 'Subtítulo / Eslogan de bienvenida',
-      currentValue: input.branch.heroSubtitle,
-      rule: 'Máximo 16 palabras, claro y convincente.'
+      fieldName: 'Subtítulo de bienvenida',
+      currentValue: b.heroSubtitle,
+      rule: 'Máximo 18 palabras.'
     },
     ctaButton: {
-      fieldName: 'Texto del botón principal de acción',
-      currentValue: input.branch.buttonText,
+      fieldName: 'Texto del botón principal',
+      currentValue: b.buttonText,
       rule: '2 a 4 palabras orientadas a acción en WhatsApp.'
+    },
+    catalogSection: {
+      fieldName: 'Título del catálogo',
+      currentValue: b.catalogTitle,
+      rule: '2 a 4 palabras claras.'
     }
   }
 
   const target = fieldContextMap[input.element] || fieldContextMap.heroTitle
 
   const invisiblePrompt = `
-El comerciante seleccionó en su página web el elemento "${target.fieldName}".
-Contexto del negocio:
-- Nombre: "${input.branch.businessName || tpl.defaultBusinessName}"
-- Giro/Descripción: "${input.branch.businessConcept || tpl.label}"
-- Productos/Servicios actuales: ${itemNames || 'Sin ítems aún'}
-- Texto actual del elemento: "${target.currentValue}"
-- Intención elegida por el usuario (sin escribir prompt): "${input.intent}"
+El comerciante seleccionó "${target.fieldName}" en su web.
+Negocio: "${b.businessName || 'Mi Negocio'}" — "${b.businessConcept || 'Comercio local'}"
+Ítems cargados: ${itemNames || 'Aún ninguno'}
+Texto actual: "${target.currentValue}"
+Intención elegida: "${input.intent}"
 
-Regla del campo: ${target.rule}
-
-Genera exactamente 3 alternativas distintas que cumplan esa intención y estén personalizadas para ESTE negocio específico.
-Devuelve JSON: {"options": ["opción 1", "opción 2", "opción 3"]}`
+Regla: ${target.rule}
+Devuelve JSON exacto: {"options": ["opción 1", "opción 2", "opción 3"]}`
 
   const res = await callGeminiJSON<{ options: string[] }>({
     systemInstruction: SYSTEM_BASE,
@@ -453,33 +1112,48 @@ Devuelve JSON: {"options": ["opción 1", "opción 2", "opción 3"]}`
   return Array.isArray(res.options) ? res.options.slice(0, 3) : []
 }
 
-/**
- * Invisible prompt #3: Improves a specific product/service card when selected directly
- * on the preview or edited in the catalog.
- */
+export async function suggestBusinessNamesWithAI(input: {
+  businessConcept: string
+  personalityMood: string
+}): Promise<string[]> {
+  const invisiblePrompt = `
+Un emprendedor busca ideas de nombre para su negocio.
+- Qué ofrece: "${input.businessConcept || 'Negocio local'}"
+- Vibra / estilo: "${input.personalityMood}"
+
+Genera 3 nombres cortos, memorables y atractivos (máximo 4 palabras cada uno).
+Devuelve JSON: {"names": ["Nombre 1", "Nombre 2", "Nombre 3"]}`
+
+  const res = await callGeminiJSON<{ names: string[] }>({
+    systemInstruction: SYSTEM_BASE,
+    prompt: invisiblePrompt,
+    temperature: 0.9
+  })
+
+  return Array.isArray(res.names) ? res.names.slice(0, 3) : []
+}
+
 export async function improveProductWithAI(input: {
   item: CatalogItem
   intent: string
   branch: BranchSiteState
-  businessType: BusinessType
 }): Promise<{ name: string; description: string; badge?: string }> {
-  const tpl = RUBRO_TEMPLATES[input.businessType]
-
+  const b = input.branch
   const invisiblePrompt = `
-El comerciante seleccionó un ${tpl.terms.itemSingular} de su catálogo para mejorarlo con IA.
-Negocio: "${input.branch.businessName || tpl.defaultBusinessName}" (${input.branch.businessConcept || tpl.label})
+El comerciante seleccionó un ${b.itemSingular} de su catálogo para mejorarlo con IA.
+Negocio: "${b.businessName || 'Mi Negocio'}" (${b.businessConcept || 'Comercio local'})
 Ítem actual:
 - Nombre: "${input.item.name}"
 - Precio: S/. ${input.item.price}
 - Descripción actual: "${input.item.description}"
 - Categoría: "${input.item.category}"
 
-Intención seleccionada por el usuario: "${input.intent}"
+Intención: "${input.intent}"
 
 Devuelve JSON con:
 - "name": nombre mejorado (manteniendo qué producto es, máximo 7 palabras)
 - "description": descripción atractiva, clara y vendedora (máximo 24 palabras)
-- "badge": opcional, etiqueta corta de 1-2 palabras si aplica (ej: "Recomendado", "Promo") o cadena vacía ""`
+- "badge": etiqueta corta opcional de 1-2 palabras si aplica, o cadena vacía ""`
 
   return callGeminiJSON<{ name: string; description: string; badge?: string }>({
     systemInstruction: SYSTEM_BASE,
@@ -488,27 +1162,48 @@ Devuelve JSON con:
   })
 }
 
-/**
- * Invisible prompt #4: Multimodal photo analysis - merchant uploads a photo of
- * their product/dish/craft and Gemini fills name, description, category & suggested price.
- */
+export async function improveAllCatalogItemsWithAI(
+  branch: BranchSiteState
+): Promise<{ id: string; description: string }[]> {
+  if (branch.items.length === 0) return []
+  const itemsPayload = branch.items
+    .map((i) => `id="${i.id}" | nombre="${i.name}" | precio=S/.${i.price} | actual="${i.description}"`)
+    .join('\n')
+
+  const invisiblePrompt = `
+Mejora las descripciones de los ${branch.itemPlural} de "${branch.businessName || 'Mi Negocio'}" (${branch.businessConcept || 'Comercio local'}) con tono "${branch.personalityMood}".
+Hazlas claras, naturales y vendedoras en máximo 20 palabras cada una.
+Ítems:
+${itemsPayload}
+
+Devuelve JSON: {"items": [{"id": "...", "description": "..."}]}`
+
+  const res = await callGeminiJSON<{ items: { id: string; description: string }[] }>({
+    systemInstruction: SYSTEM_BASE,
+    prompt: invisiblePrompt,
+    temperature: 0.8
+  })
+
+  return Array.isArray(res.items) ? res.items : []
+}
+
 export async function analyzeProductImageWithAI(input: {
   imageDataUrl: string
   branch: BranchSiteState
-  businessType: BusinessType
 }): Promise<{ name: string; description: string; category: string; suggestedPrice: number }> {
-  const tpl = RUBRO_TEMPLATES[input.businessType]
+  const b = input.branch
+  const cats = b.categories.length > 0 ? b.categories : ['Destacados', 'General']
 
   const invisiblePrompt = `
-El comerciante subió una foto real de su ${tpl.terms.itemSingular} para publicarlo en su web sin tener que redactar todo.
-Contexto del negocio: "${input.branch.businessName || tpl.defaultBusinessName}" (${input.branch.businessConcept || tpl.label})
-Categorías disponibles: ${tpl.defaultCategories.join(', ')}
+El comerciante subió una foto real de su ${b.itemSingular} para agregarlo a su página web.
+Negocio: "${b.businessName || 'Mi Negocio'}" (${b.businessConcept || 'Comercio local'})
+Categorías actuales: ${cats.join(', ')}
 
-Observa la imagen adjunta y devuelve JSON exacto con:
-- "name": nombre claro y vendedor de lo que se ve en la foto (máximo 6 palabras)
-- "description": descripción breve y atractiva destacando lo que se aprecia (máximo 22 palabras)
-- "category": la categoría más adecuada entre [${tpl.defaultCategories.map((c) => `"${c}"`).join(', ')}]
-- "suggestedPrice": precio estimado razonable en Soles peruanos (número entero, ej: 28)`
+Observa la imagen adjunta y devuelve JSON exacto:
+- "name": nombre claro y atractivo de lo que se ve en la foto (máximo 6 palabras)
+- "description": descripción breve destacando lo que se aprecia (máximo 22 palabras)
+- "category": la categoría más adecuada entre [${cats.map((c) => `"${c}"`).join(', ')}] (o una nueva corta de 1-2 palabras si ninguna encaja)
+- "suggestedPrice": precio estimado razonable en Soles peruanos (número entero)`
 
   return callGeminiJSON<{
     name: string
@@ -523,31 +1218,27 @@ Observa la imagen adjunta y devuelve JSON exacto con:
   })
 }
 
-/**
- * Invisible prompt #5: Suggests 3 complementary items based on current catalog.
- */
-export async function suggestMoreCatalogItemsWithAI(input: {
+export async function suggestMoreCatalogItemsWithAI(
   branch: BranchSiteState
-  businessType: BusinessType
-}): Promise<
+): Promise<
   {
     name: string
     price: number
     description: string
     category: string
-    imageKey: string
+    emoji: string
   }[]
 > {
-  const tpl = RUBRO_TEMPLATES[input.businessType]
-  const validKeys = tpl.galleryOptions.map((g) => g.image.replace('illustration:', ''))
-  const existing = input.branch.items.map((i) => `${i.name} (S/. ${i.price})`).join('; ')
+  const existing = branch.items.map((i) => `${i.name} (S/. ${i.price})`).join('; ')
+  const cats = branch.categories.length > 0 ? branch.categories : ['General']
 
   const invisiblePrompt = `
-Negocio: "${input.branch.businessName || tpl.defaultBusinessName}"
-Giro: "${input.branch.businessConcept || tpl.label}"
-Ítems que ya tiene en su catálogo: ${existing || 'Ninguno aún'}
+Negocio: "${branch.businessName || 'Mi Negocio'}"
+Qué ofrece: "${branch.businessConcept || 'Comercio local'}"
+Ítems que ya agregó el dueño: ${existing || 'Ninguno aún'}
 
-Sugiere exactamente 3 ${tpl.terms.itemPlural} NUEVOS y complementarios que no repitan los ya existentes y ayuden a vender más (por ejemplo combos, acompañamientos, versiones especiales o paquetes).
+El dueño pidió ideas opcionales para ampliar su catálogo de ${branch.itemPlural}.
+Sugiere 3 ${branch.itemPlural} realistas y variados para ESTE negocio que no repitan los existentes.
 Devuelve JSON:
 {
   "suggestions": [
@@ -555,8 +1246,8 @@ Devuelve JSON:
       "name": "...",
       "price": 30,
       "description": "máximo 20 palabras",
-      "category": "${tpl.defaultCategories[0]}",
-      "imageKey": "una de [${validKeys.join(', ')}]"
+      "category": "${cats[0]}",
+      "emoji": "1 emoji representativo"
     }
   ]
 }`
@@ -567,7 +1258,7 @@ Devuelve JSON:
       price: number
       description: string
       category: string
-      imageKey: string
+      emoji: string
     }[]
   }>({
     systemInstruction: SYSTEM_BASE,
@@ -579,76 +1270,95 @@ Devuelve JSON:
 }
 
 /**
- * Invisible prompt #6: Creates an alternative version in the Version Tree
- * with a distinct visual/copy direction while keeping all products intact.
+ * Generates an alternative branch in the Version Tree using Gemini's full design tools.
  */
 export async function generateAlternativeBranchWithAI(input: {
   principalBranch: BranchSiteState
-  direction: 'elegante' | 'promocional' | 'cercano'
-  businessType: BusinessType
-}): Promise<{
-  styleTheme: StyleTheme
-  heroTitle: string
-  heroSubtitle: string
-  buttonText: string
-  reason: string
-}> {
-  const tpl = RUBRO_TEMPLATES[input.businessType]
-  const dirDescriptions = {
-    elegante: 'más elegante, sobrio y de alta confianza (preferiblemente moderno o rústico limpio)',
-    promocional: 'más llamativo, energético y enfocado en ventas rápidas y promociones (ideal urbano o contraste alto)',
-    cercano: 'más cálido, familiar, de barrio y acogedor (ideal rústico cálido o moderno suave)'
-  }
-
+  direction: string
+}): Promise<{ branch: BranchSiteState; reason: string }> {
+  const p = input.principalBranch
   const invisiblePrompt = `
-El comerciante quiere probar una versión alternativa de su página web en su Árbol de Versiones, manteniendo intactos sus productos.
-Versión actual (Rama Principal):
-- Negocio: "${input.principalBranch.businessName}"
-- Giro: "${input.principalBranch.businessConcept || tpl.label}"
-- Estilo actual: "${input.principalBranch.styleTheme}"
-- Título actual: "${input.principalBranch.heroTitle}"
-- Subtítulo actual: "${input.principalBranch.heroSubtitle}"
-- Botón actual: "${input.principalBranch.buttonText}"
+El comerciante quiere crear una Rama Alternativa en su Árbol de Versiones para comparar un diseño distinto, manteniendo sus productos intactos.
+Negocio: "${p.businessName || 'Mi Negocio'}" (${p.businessConcept || 'Comercio local'})
+Diseño actual (Rama Principal):
+- Fondos actuales: pageBg=${p.design.pageBg}, heroBg=${p.design.heroBg}, accent=${p.design.accentColor}
+- Layout actual: heroLayout=${p.design.heroLayout}, catalogLayout=${p.design.catalogLayout}, font=${p.design.fontStyle}
+- Título actual: "${p.heroTitle}"
 
-Nueva dirección solicitada para la Rama Alternativa: ${dirDescriptions[input.direction]}
+Nueva dirección creativa solicitada para la Rama Alternativa: "${input.direction}".
 
-Genera JSON con:
-- "styleTheme": uno de ["moderno", "rustico", "urbano"] (intenta que sea diferente a "${input.principalBranch.styleTheme}" si encaja)
-- "heroTitle": nuevo título principal distinto (máximo 7 palabras)
-- "heroSubtitle": nuevo subtítulo distinto (máximo 15 palabras)
-- "buttonText": nuevo texto de botón (2 a 4 palabras)
-- "reason": explicación breve en 1 frase de por qué esta versión alternativa podría gustarle a sus clientes.`
+Usa TUS HERRAMIENTAS DE DISEÑO ("set_color_palette", "set_layout_and_typography", "update_hero_content") para proponer una versión visiblemente distinta (otros colores, otro layout de portada o catálogo, otra tipografía y textos frescos). Luego explica en 1 frase corta por qué esta propuesta alternativa funciona.`
+
+  const res = await runGeminiToolLoop({
+    branch: p,
+    prompt: invisiblePrompt,
+    allowedTools: [
+      'set_color_palette',
+      'set_layout_and_typography',
+      'update_hero_content',
+      'set_promo_banner'
+    ],
+    maxTurns: 2
+  })
+
+  return {
+    branch: res.branch,
+    reason:
+      res.summary ||
+      'Propuesta visual alternativa creada con una nueva combinación de colores, distribución y enfoque comercial.'
+  }
+}
+
+export async function compareBranchesWithAI(input: {
+  principalBranch: BranchSiteState
+  alternativeBranch: BranchSiteState
+}): Promise<{ recommended: 'principal' | 'alternativa'; headline: string; reason: string }> {
+  const p = input.principalBranch
+  const a = input.alternativeBranch
+  const invisiblePrompt = `
+Compara dos versiones reales de la web de "${p.businessName || 'Mi Negocio'}" (${p.businessConcept || 'Comercio local'}):
+
+Versión A (Rama Principal):
+- Colores: fondo ${p.design.pageBg}, acento ${p.design.accentColor}
+- Layouts: portada ${p.design.heroLayout}, catálogo ${p.design.catalogLayout}, fuente ${p.design.fontStyle}
+- Título: "${p.heroTitle}" | Botón: "${p.buttonText}"
+
+Versión B (Rama Alternativa):
+- Colores: fondo ${a.design.pageBg}, acento ${a.design.accentColor}
+- Layouts: portada ${a.design.heroLayout}, catálogo ${a.design.catalogLayout}, fuente ${a.design.fontStyle}
+- Título: "${a.heroTitle}" | Botón: "${a.buttonText}"
+
+Evalúa cuál comunica mejor valor y resulta más clara y atractiva para sus clientes.
+Devuelve JSON:
+{
+  "recommended": "principal" o "alternativa",
+  "headline": "Recomendación en máximo 10 palabras",
+  "reason": "Explicación práctica y clara en máximo 35 palabras"
+}`
 
   return callGeminiJSON<{
-    styleTheme: StyleTheme
-    heroTitle: string
-    heroSubtitle: string
-    buttonText: string
+    recommended: 'principal' | 'alternativa'
+    headline: string
     reason: string
   }>({
     systemInstruction: SYSTEM_BASE,
     prompt: invisiblePrompt,
-    temperature: 0.85
+    temperature: 0.7
   })
 }
 
-/**
- * Invisible prompt #7: Auto-completes missing slogan or item descriptions before publishing.
- */
-export async function completeMissingAuditWithAI(input: {
+export async function completeMissingAuditWithAI(
   branch: BranchSiteState
-  businessType: BusinessType
-}): Promise<{
-  slogan?: string
+): Promise<{
+  heroSubtitle?: string
   itemDescriptions: { id: string; description: string }[]
 }> {
-  const tpl = RUBRO_TEMPLATES[input.businessType]
-  const missingItems = input.branch.items.filter((i) => !i.description.trim())
+  const missingItems = branch.items.filter((i) => !i.description.trim())
 
   const invisiblePrompt = `
 El comerciante va a publicar su web y le faltan algunos textos. Complétalos por él:
-- Negocio: "${input.branch.businessName || tpl.defaultBusinessName}" (${input.branch.businessConcept || tpl.label})
-- ¿Falta eslogan?: ${!input.branch.slogan.trim() ? 'SÍ' : 'NO (ya tiene: ' + input.branch.slogan + ')'}
+- Negocio: "${branch.businessName || 'Mi Negocio'}" (${branch.businessConcept || 'Comercio local'})
+- ¿Falta subtítulo de bienvenida?: ${!branch.heroSubtitle.trim() ? 'SÍ' : 'NO'}
 - Ítems sin descripción: ${
     missingItems.length > 0
       ? missingItems.map((i) => `id="${i.id}", nombre="${i.name}", precio=S/.${i.price}`).join(' | ')
@@ -657,14 +1367,14 @@ El comerciante va a publicar su web y le faltan algunos textos. Complétalos por
 
 Devuelve JSON:
 {
-  "slogan": "solo si faltaba, máximo 14 palabras, sino cadena vacía",
+  "heroSubtitle": "solo si faltaba, máximo 15 palabras, sino cadena vacía",
   "itemDescriptions": [
-    { "id": "...", "description": "descripción breve y atractiva de máximo 20 palabras" }
+    { "id": "...", "description": "descripción breve de máximo 20 palabras" }
   ]
 }`
 
   return callGeminiJSON<{
-    slogan?: string
+    heroSubtitle?: string
     itemDescriptions: { id: string; description: string }[]
   }>({
     systemInstruction: SYSTEM_BASE,
@@ -673,25 +1383,21 @@ Devuelve JSON:
   })
 }
 
-/**
- * Invisible prompt #8: Generates an engaging WhatsApp broadcast/status message.
- */
 export async function generateWhatsAppLaunchMessageWithAI(input: {
   branch: BranchSiteState
-  businessType: BusinessType
   fullDomain: string
 }): Promise<string> {
-  const tpl = RUBRO_TEMPLATES[input.businessType]
-  const topItems = input.branch.items
+  const b = input.branch
+  const topItems = b.items
     .slice(0, 4)
     .map((i) => `${i.name} (S/. ${i.price.toFixed(2)})`)
     .join(', ')
 
   const invisiblePrompt = `
-Redacta un mensaje corto y entusiasta listo para pegar en WhatsApp (estados o clientes frecuentes) anunciando la nueva página web del negocio.
-- Negocio: "${input.branch.businessName || tpl.defaultBusinessName}"
-- Eslogan: "${input.branch.slogan}"
-- Destacados: ${topItems}
+Redacta un mensaje corto y entusiasta listo para pegar en WhatsApp (estados o clientes) anunciando la nueva página web del negocio.
+- Negocio: "${b.businessName || 'Mi Negocio'}"
+- Subtítulo: "${b.heroSubtitle}"
+- Destacados: ${topItems || b.businessConcept}
 - Link web: https://${input.fullDomain}
 
 Incluye formato WhatsApp (*negritas*) y máximo 4 emojis naturales. Devuelve JSON: {"message": "..."}`

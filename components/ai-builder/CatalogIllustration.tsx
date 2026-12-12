@@ -27,6 +27,18 @@ export const CatalogIllustration: React.FC<CatalogIllustrationProps> = ({
     )
   }
 
+  // Emoji icon card (supports open niches)
+  if (image && image.startsWith('emoji:')) {
+    const emoji = image.replace('emoji:', '').trim() || '✨'
+    return (
+      <div
+        className={`relative flex items-center justify-center rounded-xl bg-slate-100/90 border border-slate-200 shrink-0 select-none ${className}`}
+      >
+        <span className="text-2xl sm:text-3xl leading-none">{emoji}</span>
+      </div>
+    )
+  }
+
   const key = image?.startsWith('illustration:') ? image.replace('illustration:', '') : image
 
   switch (key) {

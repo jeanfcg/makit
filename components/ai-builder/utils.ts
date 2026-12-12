@@ -1,5 +1,4 @@
-import { AuditCheck, BranchSiteState, BusinessType, CatalogItem } from './types'
-import { RUBRO_TEMPLATES } from './rubroConfig'
+import { AuditCheck, BranchSiteState, CatalogItem } from './types'
 
 export function formatPEN(amount: number | null | undefined): string {
   const safe = Number.isFinite(amount) ? Number(amount) : 0
@@ -37,13 +36,15 @@ export function formatWhatsAppDisplay(digits: string): string {
 }
 
 export function buildWhatsAppUrl(digits: string, message: string): string {
-  const clean = sanitizeWhatsappDigits(digits) || '987654321'
+  const clean = sanitizeWhatsappDigits(digits)
+  if (!clean) {
+    return `https://wa.me/?text=${encodeURIComponent(message)}`
+  }
   return `https://wa.me/51${clean}?text=${encodeURIComponent(message)}`
 }
 
 export function roundSuggestedPrice(rawValue: number): number {
   if (!Number.isFinite(rawValue) || rawValue <= 0) return 0
-  // Round to nearest 0.50 SOL cleanly (friendly for cash & Yape/Plin pricing in Peru)
   return Math.ceil(rawValue * 2) / 2
 }
 
@@ -56,7 +57,6 @@ export function getContrastTextColor(hexColor: string): '#0f172a' | '#ffffff' {
   const r = parseInt(hex.slice(0, 2), 16)
   const g = parseInt(hex.slice(2, 4), 16)
   const b = parseInt(hex.slice(4, 6), 16)
-  // Relative luminance approximation
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255
   return luminance > 0.6 ? '#0f172a' : '#ffffff'
 }
@@ -101,13 +101,9 @@ export async function resizeImageFileToDataUrl(
   })
 }
 
-/**
- * Sort catalog items so featured items come first, and group by category
- * keeping categories with featured items (and default category order) first.
- */
 export function sortAndGroupCatalog(
   items: CatalogItem[],
-  preferredOrder: string[] = ['Clásicos', 'Especiales', 'Promociones']
+  preferredOrder: string[] = ['Destacados', 'General']
 ): {
   featuredFirstItems: CatalogItem[]
   groups: { category: string; items: CatalogItem[] }[]
@@ -146,21 +142,18 @@ export function sortAndGroupCatalog(
 
 export function buildCatalogWhatsAppBroadcast(
   branch: BranchSiteState,
-  businessType: BusinessType | null,
   fullDomain: string
 ): string {
-  const type: BusinessType = businessType || 'restaurante'
-  const tpl = RUBRO_TEMPLATES[type]
-  const { featuredFirstItems } = sortAndGroupCatalog(branch.items, tpl.defaultCategories)
-  const name = branch.businessName.trim() || tpl.defaultBusinessName
+  const { featuredFirstItems } = sortAndGroupCatalog(branch.items, branch.categories)
+  const name = branch.businessName.trim() || 'Mi Negocio'
 
   const lines: string[] = []
   lines.push(`✨ *${name}*`)
-  if (branch.slogan.trim()) {
-    lines.push(`${branch.slogan.trim()}`)
+  if (branch.heroSubtitle.trim()) {
+    lines.push(`${branch.heroSubtitle.trim()}`)
   }
   lines.push('')
-  lines.push(`📋 *${tpl.terms.catalogTitle}:*`)
+  lines.push(`📋 *${branch.catalogTitle || 'Nuestro Catálogo'}:*`)
 
   featuredFirstItems.slice(0, 10).forEach((item) => {
     const star = item.isFeatured ? '⭐ ' : '• '
@@ -173,17 +166,14 @@ export function buildCatalogWhatsAppBroadcast(
 
   lines.push('')
   lines.push(`🌐 Mira nuestro catálogo completo aquí: https://${fullDomain}`)
-  lines.push(`📲 Escríbenos directo aquí para pedir o consultar: ${formatWhatsAppDisplay(branch.whatsappNumber)}`)
+  lines.push(`📲 Escríbenos directo aquí: ${formatWhatsAppDisplay(branch.whatsappNumber)}`)
   return lines.join('\n')
 }
 
-export function computeDynamicAudit(
-  branch: BranchSiteState,
-  businessType: BusinessType | null
-): AuditCheck[] {
-  const type: BusinessType = businessType || 'restaurante'
-  const tpl = RUBRO_TEMPLATES[type]
+export function computeDynamicAudit(branch: BranchSiteState): AuditCheck[] {
   const totalItems = branch.items.length
+  const itemSingular = branch.itemSingular || 'producto'
+  const itemPlural = branch.itemPlural || 'productos'
 
   const completeItems = branch.items.filter(
     (item) =>
@@ -195,7 +185,7 @@ export function computeDynamicAudit(
   ).length
 
   const hasName = branch.businessName.trim().length > 0
-  const hasSlogan = branch.slogan.trim().length > 0
+  const hasSubtitle = branch.heroSubtitle.trim().length > 0
   const waDigits = sanitizeWhatsappDigits(branch.whatsappNumber)
   const hasValidWa = waDigits.length === 9
   const hasFeatured = branch.items.some((i) => i.isFeatured)
@@ -204,10 +194,13 @@ export function computeDynamicAudit(
   return [
     {
       id: 'items-complete',
-      label: `${completeItems} de ${totalItems} ${tpl.terms.itemPlural} con foto, precio y descripción`,
+      label:
+        totalItems === 0
+          ? `Aún no agregaste ${itemPlural} a tu catálogo`
+          : `${completeItems} de ${totalItems} ${itemPlural} con foto, precio y descripción`,
       detail:
         totalItems === 0
-          ? `Agrega al menos 1 ${tpl.terms.itemSingular} en Catálogo.`
+          ? `Agrega al menos 1 ${itemSingular} en Tus Productos (o desde la vista previa).`
           : completeItems === totalItems
           ? 'Todos tus ítems están listos para mostrar al cliente.'
           : 'Algunos ítems aún necesitan precio o descripción.',
@@ -228,7 +221,7 @@ export function computeDynamicAudit(
         : 'Número de WhatsApp incompleto (se necesitan 9 dígitos)',
       detail: hasValidWa
         ? 'Cada tarjeta genera mensajes listos para enviar con cantidad y detalle.'
-        : 'Completa los 9 dígitos de tu celular en Tu Negocio para recibir pedidos reales.',
+        : 'Completa los 9 dígitos de tu celular en Idea e Identidad para recibir pedidos reales.',
       ok: hasValidWa,
       fixStep: 1
     },
@@ -237,14 +230,14 @@ export function computeDynamicAudit(
       label: hasName
         ? `Identidad lista: "${branch.businessName}"${hasFeatured ? ' · con destacados arriba' : ''}`
         : 'Falta escribir el nombre de tu negocio',
-      detail: !hasSlogan
-        ? 'Te falta una frase corta de bienvenida; la IA puede crearla en 1 clic.'
+      detail: !hasSubtitle
+        ? 'Te falta una frase corta de bienvenida; la IA puede redactarla en 1 clic.'
         : hasFeatured
-        ? 'Tus productos destacados aparecen primero para vender más rápido.'
-        : 'Tip: marca al menos 1 producto como destacado en Catálogo o tocando su tarjeta.',
-      ok: hasName && hasSlogan,
+        ? 'Tus ítems destacados aparecen primero para vender más rápido.'
+        : 'Tip: marca al menos 1 ítem como destacado para darle prioridad.',
+      ok: hasName && hasSubtitle,
       fixStep: hasName ? 2 : 1,
-      canAutoFixWithAI: !hasSlogan
+      canAutoFixWithAI: !hasSubtitle
     }
   ]
 }

@@ -1,25 +1,20 @@
 'use client'
 
 import React, { useState } from 'react'
-import { BusinessType, CatalogItem } from './types'
-import { RUBRO_TEMPLATES } from './rubroConfig'
+import { BranchSiteState, CatalogItem } from './types'
 import { buildWhatsAppUrl, formatPEN, formatWhatsAppDisplay } from './utils'
 import { CatalogIllustration } from './CatalogIllustration'
 import { Calendar, Check, Copy, ExternalLink, MessageCircle, Minus, Plus, X } from 'lucide-react'
 
 interface OrderWhatsAppModalProps {
   item: CatalogItem | null
-  businessName: string
-  whatsappNumber: string
-  businessType: BusinessType | null
+  branch: BranchSiteState
   onClose: () => void
 }
 
 export const OrderWhatsAppModal: React.FC<OrderWhatsAppModalProps> = ({
   item,
-  businessName,
-  whatsappNumber,
-  businessType,
+  branch,
   onClose
 }) => {
   const [quantity, setQuantity] = useState(1)
@@ -29,17 +24,19 @@ export const OrderWhatsAppModal: React.FC<OrderWhatsAppModalProps> = ({
 
   if (!item) return null
 
-  const type: BusinessType = businessType || 'restaurante'
-  const tpl = RUBRO_TEMPLATES[type]
+  const itemSingular = branch.itemSingular || 'producto'
+  const orderAction = branch.orderAction || 'Pedir por WhatsApp'
+  const businessName = branch.businessName.trim() || 'Mi Negocio'
+
   const hasWholesale = Boolean(item.wholesalePrice && item.wholesalePrice > 0)
   const wholesaleApplies = hasWholesale && quantity >= 6
   const effectiveUnitPrice = wholesaleApplies && item.wholesalePrice ? item.wholesalePrice : item.price
   const totalAmount = effectiveUnitPrice * quantity
 
   const messageLines = [
-    `Hola *${businessName || tpl.defaultBusinessName}* 👋`,
-    `Quisiera ${type === 'servicios' ? 'agendar / consultar' : 'hacer un pedido'}:`,
-    `• *${tpl.terms.itemSingular}:* ${item.name}`,
+    `Hola *${businessName}* 👋`,
+    `Quisiera consultar / pedir:`,
+    `• *${itemSingular}:* ${item.name}`,
     `• *Cantidad:* ${quantity}`,
     `• *Precio unitario:* ${formatPEN(effectiveUnitPrice)}${wholesaleApplies ? ' (tarifa por mayor)' : ''}`,
     `• *Total estimado:* ${formatPEN(totalAmount)}`
@@ -52,10 +49,13 @@ export const OrderWhatsAppModal: React.FC<OrderWhatsAppModalProps> = ({
     messageLines.push(`• *Fecha deseada:* ${desiredDate.trim()}`)
   }
   messageLines.push('')
-  messageLines.push('¿Me confirman disponibilidad y formas de pago (Yape/Plin/Efectivo)?')
+  const payments = branch.paymentMethods?.length
+    ? branch.paymentMethods.join('/')
+    : 'Yape/Plin/Efectivo'
+  messageLines.push(`¿Me confirman disponibilidad? (${payments})`)
 
   const fullMessage = messageLines.join('\n')
-  const waUrl = buildWhatsAppUrl(whatsappNumber, fullMessage)
+  const waUrl = buildWhatsAppUrl(branch.whatsappNumber, fullMessage)
 
   const handleCopy = async () => {
     try {
@@ -76,13 +76,10 @@ export const OrderWhatsAppModal: React.FC<OrderWhatsAppModalProps> = ({
         className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden animate-fadeIn"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
         <div className="px-4 py-3 bg-emerald-600 text-white flex items-center justify-between">
           <div className="flex items-center gap-2">
             <MessageCircle className="w-4 h-4" />
-            <span className="text-xs font-extrabold">
-              {tpl.terms.orderAction} por WhatsApp
-            </span>
+            <span className="text-xs font-extrabold">{orderAction}</span>
           </div>
           <button
             type="button"
@@ -95,7 +92,6 @@ export const OrderWhatsAppModal: React.FC<OrderWhatsAppModalProps> = ({
         </div>
 
         <div className="p-4 space-y-3.5 text-left">
-          {/* Selected Item Header */}
           <div className="flex items-center gap-3 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
             <CatalogIllustration image={item.image} alt={item.name} className="w-14 h-14 shrink-0" />
             <div className="min-w-0 flex-1">
@@ -116,7 +112,6 @@ export const OrderWhatsAppModal: React.FC<OrderWhatsAppModalProps> = ({
             </div>
           </div>
 
-          {/* Quantity & Total */}
           <div className="flex items-center justify-between gap-3">
             <div>
               <span className="block text-[11px] font-bold text-slate-700 mb-1">Cantidad</span>
@@ -147,21 +142,19 @@ export const OrderWhatsAppModal: React.FC<OrderWhatsAppModalProps> = ({
             </div>
           </div>
 
-          {/* Variant / Size / Note */}
           <div>
             <label className="block text-[11px] font-bold text-slate-700 mb-1">
-              {tpl.terms.variantLabel}
+              Detalle, talla, sabor o nota (opcional)
             </label>
             <input
               type="text"
               value={variantNote}
               onChange={(e) => setVariantNote(e.target.value)}
-              placeholder={tpl.terms.variantPlaceholder}
+              placeholder="Ej: Sin cebolla, talla M, entrega por la tarde..."
               className="w-full px-3 py-2 text-xs font-medium bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
 
-          {/* Desired Date */}
           <div>
             <label className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center gap-1">
               <Calendar className="w-3 h-3 text-slate-500" />
@@ -175,12 +168,10 @@ export const OrderWhatsAppModal: React.FC<OrderWhatsAppModalProps> = ({
             />
           </div>
 
-          {/* Message Preview */}
           <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 whitespace-pre-line leading-relaxed max-h-28 overflow-y-auto">
             {fullMessage}
           </div>
 
-          {/* Actions */}
           <div className="flex items-center gap-2 pt-1">
             <a
               href={waUrl}
@@ -189,7 +180,7 @@ export const OrderWhatsAppModal: React.FC<OrderWhatsAppModalProps> = ({
               className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition"
             >
               <MessageCircle className="w-4 h-4" />
-              Enviar a {formatWhatsAppDisplay(whatsappNumber)}
+              Enviar a {formatWhatsAppDisplay(branch.whatsappNumber)}
               <ExternalLink className="w-3 h-3 opacity-80" />
             </a>
 

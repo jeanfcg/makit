@@ -4,7 +4,6 @@ import React, { useEffect, useState } from 'react'
 import {
   ActiveBranch,
   BranchSiteState,
-  BusinessType,
   CatalogItem,
   DeviceViewport,
   PreviewMode,
@@ -12,11 +11,6 @@ import {
   SelectedElementKey,
   StepNumber
 } from './types'
-import {
-  ACCENT_SWATCHES,
-  RUBRO_TEMPLATES,
-  STYLE_THEME_PRESETS
-} from './rubroConfig'
 import { CatalogIllustration } from './CatalogIllustration'
 import { OrderWhatsAppModal } from './OrderWhatsAppModal'
 import {
@@ -36,23 +30,24 @@ import {
   Check,
   EyeOff,
   GitBranch,
+  ImagePlus,
   Loader2,
   Lock,
   MapPin,
-  Maximize2,
   MessageCircle,
   Monitor,
   Pencil,
+  Plus,
   ShieldCheck,
   Smartphone,
   Sparkles,
   Star,
+  Trash2,
   Wand2
 } from 'lucide-react'
 
 interface RightLivePreviewProps {
   currentStep: StepNumber
-  businessType: BusinessType | null
   activeBranch: ActiveBranch
   hasAlternativeBranch: boolean
   activeBranchState: BranchSiteState
@@ -66,19 +61,29 @@ interface RightLivePreviewProps {
   compareLayout: 'split' | 'single'
   lastEditedTarget: SelectedElementKey | null
   lastEditedTick: number
+  isAIBuilding?: boolean
   onSetDeviceView: (view: DeviceViewport) => void
   onTogglePreviewMode: (mode: PreviewMode) => void
   onSelectElement: (el: SelectedElementKey | null) => void
   onDirectUpdate: (updates: Partial<BranchSiteState>, target?: SelectedElementKey) => void
+  onAddBlankItemFromCanvas: () => void
+  onDeleteItemFromCanvas: (itemId: string) => void
   onToggleFeaturedItem: (itemId: string) => void
+  onAddOrShowSection: (sec: SectionKey) => void
   onSwitchBranch: (branch: ActiveBranch) => void
   onOpenKeyModal: () => void
   onShowToast: (msg: string) => void
 }
 
+const SECTION_ADD_OPTIONS: { key: SectionKey; label: string }[] = [
+  { key: 'promoBanner', label: '+ Franja de anuncio' },
+  { key: 'highlights', label: '+ Puntos fuertes' },
+  { key: 'story', label: '+ Nuestra historia' },
+  { key: 'testimonials', label: '+ Opiniones' }
+]
+
 export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
   currentStep,
-  businessType,
   activeBranch,
   hasAlternativeBranch,
   activeBranchState,
@@ -92,11 +97,15 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
   compareLayout,
   lastEditedTarget,
   lastEditedTick,
+  isAIBuilding = false,
   onSetDeviceView,
   onTogglePreviewMode,
   onSelectElement,
   onDirectUpdate,
+  onAddBlankItemFromCanvas,
+  onDeleteItemFromCanvas,
   onToggleFeaturedItem,
+  onAddOrShowSection,
   onSwitchBranch,
   onOpenKeyModal,
   onShowToast
@@ -118,16 +127,10 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
     return () => clearTimeout(timer)
   }, [lastEditedTarget, lastEditedTick])
 
-  const resolvedType: BusinessType = businessType || 'restaurante'
-  const tpl = RUBRO_TEMPLATES[resolvedType]
-
   const isSplitCompare =
     currentStep === 4 && compareLayout === 'split' && hasAlternativeBranch && alternativeBranch
 
-  // Direct Manipulation is active in Edit Mode across the workspace (except split compare)
   const isEditInteractive = previewMode === 'edit' && !isSplitCompare
-
-  // Prefer explicit selection over hover so touchscreens and mouse bridges never drop the toolbar
   const activeToolbarTarget = isEditInteractive ? selectedElement || hoveredElement : null
 
   const startInlineEdit = (key: SelectedElementKey, initialText: string) => {
@@ -141,38 +144,29 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
     const trimmed = inlineDraft
     if (key === 'brand') {
       onDirectUpdate({ businessName: trimmed }, 'brand')
+    } else if (key === 'promoBanner') {
+      onDirectUpdate({ promoText: trimmed }, 'promoBanner')
+    } else if (key === 'heroBadge') {
+      onDirectUpdate({ heroBadge: trimmed }, 'heroBadge')
     } else if (key === 'heroTitle') {
       onDirectUpdate({ heroTitle: trimmed }, 'heroTitle')
     } else if (key === 'heroSubtitle') {
-      onDirectUpdate({ heroSubtitle: trimmed, slogan: trimmed }, 'heroSubtitle')
+      onDirectUpdate({ heroSubtitle: trimmed }, 'heroSubtitle')
     } else if (key === 'ctaButton') {
       onDirectUpdate({ buttonText: trimmed }, 'ctaButton')
+    } else if (key === 'catalogSection') {
+      onDirectUpdate({ catalogTitle: trimmed }, 'catalogSection')
+    } else if (key === 'storySection') {
+      onDirectUpdate({ storyTitle: trimmed }, 'storySection')
     }
     setInlineEditingKey(null)
-  }
-
-  const cycleSize = (target: SelectedElementKey) => {
-    const order: ('compact' | 'normal' | 'large')[] = ['compact', 'normal', 'large']
-    const nextIdx = (order.indexOf(activeBranchState.cardSize) + 1) % order.length
-    const nextCard = order[nextIdx]
-    const nextFont = nextCard === 'compact' ? 'sm' : nextCard === 'large' ? 'lg' : 'md'
-    onDirectUpdate({ cardSize: nextCard, fontSize: nextFont }, target)
-  }
-
-  const cycleColor = (target: SelectedElementKey) => {
-    const pool = ACCENT_SWATCHES.filter((sw) =>
-      activeBranchState.styleTheme === 'urbano' ? sw.id !== 'carbon' : true
-    )
-    const idx = pool.findIndex((s) => s.color === activeBranchState.buttonBgColor)
-    const nextColor = pool[(idx + 1) % pool.length].color
-    onDirectUpdate({ buttonBgColor: nextColor, accentColor: nextColor }, target)
   }
 
   const hideSection = (sec: SectionKey) => {
     if (activeBranchState.hiddenSections.includes(sec)) return
     onDirectUpdate(
       { hiddenSections: [...activeBranchState.hiddenSections, sec] },
-      sec === 'catalog' ? 'catalogSection' : sec === 'contact' ? 'contactSection' : 'heroTitle'
+      'heroSection'
     )
     onSelectElement(null)
   }
@@ -185,10 +179,7 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
     if (targetIdx < 0 || targetIdx >= order.length) return
     const [moved] = order.splice(idx, 1)
     order.splice(targetIdx, 0, moved)
-    onDirectUpdate(
-      { sectionOrder: order },
-      sec === 'catalog' ? 'catalogSection' : sec === 'contact' ? 'contactSection' : 'heroTitle'
-    )
+    onDirectUpdate({ sectionOrder: order })
   }
 
   const handleOpenFloatingAI = async (target: SelectedElementKey) => {
@@ -204,8 +195,7 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
       const options = await generateElementSuggestionsWithAI({
         element: target,
         intent: 'Atractivo, claro y natural para clientes reales',
-        branch: activeBranchState,
-        businessType: resolvedType
+        branch: activeBranchState
       })
       setFloatingAISuggestions(options)
     } catch (err) {
@@ -234,7 +224,16 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
     const posClass =
       placement === 'bottom'
         ? 'top-full mt-1.5 left-0'
-        : '-top-10 left-1/2 -translate-x-1/2'
+        : '-top-9 left-1/2 -translate-x-1/2'
+
+    const supportsAIWords =
+      target === 'brand' ||
+      target === 'promoBanner' ||
+      target === 'heroBadge' ||
+      target === 'heroTitle' ||
+      target === 'heroSubtitle' ||
+      target === 'ctaButton' ||
+      target === 'catalogSection'
 
     return (
       <div
@@ -253,30 +252,7 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={() => cycleColor(target)}
-          className="hover:text-amber-300 flex items-center gap-1 cursor-pointer"
-        >
-          <span
-            className="w-2.5 h-2.5 rounded-full border border-white inline-block"
-            style={{ backgroundColor: activeBranchState.buttonBgColor }}
-          />
-          Color
-        </button>
-
-        <button
-          type="button"
-          onClick={() => cycleSize(target)}
-          className="hover:text-amber-300 flex items-center gap-1 cursor-pointer"
-        >
-          <Maximize2 className="w-3 h-3" /> Tamaño
-        </button>
-
-        {(target === 'brand' ||
-          target === 'heroTitle' ||
-          target === 'heroSubtitle' ||
-          target === 'ctaButton') && (
+        {supportsAIWords && (
           <div className="relative">
             <button
               type="button"
@@ -303,10 +279,12 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                       type="button"
                       onClick={() => {
                         if (target === 'brand') onDirectUpdate({ businessName: v }, 'brand')
+                        if (target === 'promoBanner') onDirectUpdate({ promoText: v }, 'promoBanner')
+                        if (target === 'heroBadge') onDirectUpdate({ heroBadge: v }, 'heroBadge')
                         if (target === 'heroTitle') onDirectUpdate({ heroTitle: v }, 'heroTitle')
-                        if (target === 'heroSubtitle')
-                          onDirectUpdate({ heroSubtitle: v, slogan: v }, 'heroSubtitle')
+                        if (target === 'heroSubtitle') onDirectUpdate({ heroSubtitle: v }, 'heroSubtitle')
                         if (target === 'ctaButton') onDirectUpdate({ buttonText: v }, 'ctaButton')
+                        if (target === 'catalogSection') onDirectUpdate({ catalogTitle: v }, 'catalogSection')
                         setShowAIVariationsFor(null)
                       }}
                       className="w-full text-left px-2 py-1.5 rounded-lg text-[11px] font-medium text-white hover:bg-violet-600 transition cursor-pointer"
@@ -342,7 +320,7 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
               type="button"
               onClick={() => hideSection(sectionForBlock)}
               className="hover:text-rose-300 flex items-center gap-0.5 cursor-pointer"
-              title="Ocultar bloque"
+              title="Ocultar sección"
             >
               <EyeOff className="w-3 h-3" />
             </button>
@@ -361,47 +339,73 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
     )
   }
 
-  // Shared Site Renderer (used both for Main Preview and Split Side-by-Side Comparison)
+  // Shared Dynamic Canvas Renderer
   const renderSiteBody = (
     site: BranchSiteState,
     options: { interactiveEdit: boolean; compactSplit?: boolean }
   ) => {
-    const isRustic = site.styleTheme === 'rustico'
-    const isUrban = site.styleTheme === 'urbano'
+    const d = site.design
+    const accentTextColor = getContrastTextColor(d.accentColor)
+    const promoTextColor = getContrastTextColor(site.promoBgColor || d.accentColor)
+
     const fontClass =
-      site.fontFamily === 'serif'
+      d.fontStyle === 'serif'
         ? 'font-serif'
-        : site.fontFamily === 'display'
+        : d.fontStyle === 'display'
         ? 'font-sans tracking-tight'
+        : d.fontStyle === 'rounded'
+        ? 'font-sans tracking-normal'
         : 'font-sans'
+
+    const radiusClass =
+      d.cardRadius === 'sharp'
+        ? 'rounded-none'
+        : d.cardRadius === 'medium'
+        ? 'rounded-lg'
+        : d.cardRadius === 'pill'
+        ? 'rounded-3xl'
+        : 'rounded-2xl'
+
+    const spacingClass =
+      d.sectionSpacing === 'compact'
+        ? 'py-4 px-4'
+        : d.sectionSpacing === 'airy'
+        ? 'py-9 px-5 sm:px-7'
+        : 'py-6 px-4 sm:px-6'
 
     const titleSizeClass =
       options.compactSplit
         ? 'text-base'
-        : site.fontSize === 'lg'
+        : d.fontScale === 'large'
         ? 'text-2xl sm:text-3xl'
-        : site.fontSize === 'sm'
+        : d.fontScale === 'compact'
         ? 'text-lg sm:text-xl'
         : 'text-xl sm:text-2xl'
 
-    const { groups } = sortAndGroupCatalog(site.items, tpl.defaultCategories)
+    const { groups } = sortAndGroupCatalog(site.items, site.categories)
     const visibleGroups =
       !options.compactSplit && activeCategoryFilter !== 'Todos'
         ? groups.filter((g) => g.category === activeCategoryFilter)
         : groups
 
-    const accentBg = site.buttonBgColor || STYLE_THEME_PRESETS[site.styleTheme].buttonBgColor
-    const buttonTextColor = getContrastTextColor(accentBg)
+    const visibleSections = site.sectionOrder.filter((s) => !site.hiddenSections.includes(s))
+    const hiddenOrUnusedSections = SECTION_ADD_OPTIONS.filter(
+      (opt) => !visibleSections.includes(opt.key)
+    )
+
+    const cardGridClass =
+      options.compactSplit || deviceView === 'mobile' || d.catalogLayout === 'list'
+        ? 'grid-cols-1'
+        : d.catalogLayout === 'grid-3'
+        ? 'grid-cols-1 sm:grid-cols-3'
+        : d.catalogLayout === 'showcase'
+        ? 'grid-cols-1'
+        : 'grid-cols-1 sm:grid-cols-2'
 
     return (
       <div
-        className={`flex-1 flex flex-col transition-all duration-300 ${fontClass} ${
-          isRustic
-            ? 'bg-[#fdfbf7] text-amber-950'
-            : isUrban
-            ? 'bg-slate-950 text-white'
-            : 'bg-white text-slate-900'
-        }`}
+        className={`flex-1 flex flex-col transition-all duration-300 ${fontClass}`}
+        style={{ backgroundColor: d.pageBg, color: d.textColor }}
         onClick={() => {
           if (options.interactiveEdit) {
             onSelectElement(null)
@@ -411,12 +415,20 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
       >
         {/* Site Navbar */}
         <div
-          className={`px-4 py-3 border-b flex items-center justify-between gap-2 ${
-            isRustic
-              ? 'bg-[#9a3412] text-amber-50 border-amber-900'
-              : isUrban
-              ? 'bg-slate-900 border-slate-800 text-white'
-              : 'bg-white border-slate-200 text-slate-900'
+          onClick={(e) => {
+            if (!options.interactiveEdit) return
+            e.stopPropagation()
+            onSelectElement('navbar')
+          }}
+          style={{
+            backgroundColor: d.navbarBg,
+            color: d.navbarTextColor,
+            borderColor: d.borderColor
+          }}
+          className={`px-4 py-3 border-b flex items-center justify-between gap-2 transition ${
+            options.interactiveEdit && selectedElement === 'navbar'
+              ? 'ring-2 ring-inset ring-blue-500'
+              : ''
           }`}
         >
           <div
@@ -436,7 +448,7 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
               options.interactiveEdit ? 'cursor-pointer hover:ring-2 hover:ring-blue-400' : ''
             } ${
               options.interactiveEdit && selectedElement === 'brand'
-                ? 'ring-2 ring-blue-500 bg-blue-500/10'
+                ? 'ring-2 ring-blue-500'
                 : ''
             } ${lastEditedTarget === 'brand' && showPulseBadge ? 'animate-edit-pulse' : ''}`}
           >
@@ -448,7 +460,7 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
               <img
                 src={site.logoDataUrl}
                 alt="Logo"
-                className="w-7 h-7 rounded-lg object-cover border border-white/30 shrink-0"
+                className="w-7 h-7 rounded-lg object-cover border border-black/10 shrink-0"
               />
             )}
 
@@ -465,230 +477,470 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
             ) : (
               <span
                 className={`font-black text-sm tracking-wide ${
-                  isRustic
-                    ? 'text-amber-100 font-serif'
-                    : isUrban
-                    ? 'text-yellow-400 italic uppercase tracking-wider'
-                    : 'text-violet-800'
+                  d.fontStyle === 'display' ? 'uppercase tracking-wider' : ''
                 }`}
+                style={{ color: d.navbarTextColor }}
               >
-                {site.businessName || tpl.defaultBusinessName}
+                {site.businessName || 'Tu Negocio'}
               </span>
             )}
             {options.interactiveEdit && renderPulseFeedback('brand')}
           </div>
 
           {!options.compactSplit && deviceView === 'desktop' && (
-            <div className="hidden sm:flex items-center gap-3 text-[11px] font-semibold opacity-85">
+            <div className="hidden sm:flex items-center gap-3 text-[11px] font-semibold opacity-80">
               <span>Inicio</span>
-              <span>{tpl.terms.catalogTitle}</span>
-              <span>WhatsApp</span>
+              <span>{site.catalogTitle}</span>
+              <span>Contacto</span>
             </div>
           )}
         </div>
 
-        {/* Ordered Sections */}
-        {site.sectionOrder.map((sectionKey) => {
-          if (site.hiddenSections.includes(sectionKey)) return null
+        {/* Modular Ordered Sections */}
+        {visibleSections.map((sectionKey) => {
+          // 1. PROMO BANNER
+          if (sectionKey === 'promoBanner') {
+            return (
+              <div
+                key="promoBanner"
+                onMouseEnter={() => options.interactiveEdit && setHoveredElement('promoBanner')}
+                onMouseLeave={() => options.interactiveEdit && setHoveredElement(null)}
+                onClick={(e) => {
+                  if (!options.interactiveEdit) return
+                  e.stopPropagation()
+                  onSelectElement('promoBanner')
+                }}
+                onDoubleClick={(e) => {
+                  if (!options.interactiveEdit) return
+                  e.stopPropagation()
+                  startInlineEdit('promoBanner', site.promoText)
+                }}
+                style={{
+                  backgroundColor: site.promoBgColor || d.accentColor,
+                  color: promoTextColor
+                }}
+                className={`relative px-4 py-2 text-center text-xs font-bold transition ${
+                  options.interactiveEdit ? 'cursor-pointer hover:brightness-105' : ''
+                } ${
+                  options.interactiveEdit && selectedElement === 'promoBanner'
+                    ? 'ring-2 ring-inset ring-blue-400'
+                    : ''
+                }`}
+              >
+                {options.interactiveEdit &&
+                  renderFloatingToolbar(
+                    'promoBanner',
+                    'Anuncio',
+                    site.promoText,
+                    'promoBanner',
+                    'bottom'
+                  )}
 
-          // HERO SECTION
+                {options.interactiveEdit && inlineEditingKey === 'promoBanner' ? (
+                  <input
+                    type="text"
+                    autoFocus
+                    value={inlineDraft}
+                    onChange={(e) => setInlineDraft(e.target.value)}
+                    onBlur={() => commitInlineEdit('promoBanner')}
+                    onKeyDown={(e) => e.key === 'Enter' && commitInlineEdit('promoBanner')}
+                    className="w-full max-w-md px-2.5 py-0.5 text-xs font-bold bg-white text-slate-900 rounded border border-blue-500 text-center focus:outline-none"
+                  />
+                ) : (
+                  <span>{site.promoText}</span>
+                )}
+              </div>
+            )
+          }
+
+          // 2. HERO SECTION (4 layouts + optional cover photo + free colors/gradients)
           if (sectionKey === 'hero') {
+            const isSplit = d.heroLayout === 'split-left' && !options.compactSplit && deviceView === 'desktop'
+            const isMinimal = d.heroLayout === 'minimal'
+            const isCardHero = d.heroLayout === 'banner-card'
+
             return (
               <div
                 key="hero"
-                className={`px-4 sm:px-5 ${options.compactSplit ? 'py-4' : 'py-8'} text-center transition-all ${
-                  isRustic
-                    ? 'bg-gradient-to-b from-[#9a3412] to-[#7c2d12] text-amber-50'
-                    : isUrban
-                    ? 'bg-slate-900 text-white border-b border-slate-800'
-                    : 'bg-violet-50/75 border-b border-violet-100 text-slate-900'
+                onMouseEnter={() => options.interactiveEdit && setHoveredElement('heroSection')}
+                onMouseLeave={() => options.interactiveEdit && setHoveredElement(null)}
+                onClick={(e) => {
+                  if (!options.interactiveEdit) return
+                  e.stopPropagation()
+                  onSelectElement('heroSection')
+                }}
+                style={{
+                  background: isCardHero ? d.pageBg : d.heroBg,
+                  color: d.heroTextColor,
+                  borderColor: d.borderColor
+                }}
+                className={`relative ${options.compactSplit ? 'py-4 px-4' : spacingClass} border-b transition-all ${
+                  options.interactiveEdit && selectedElement === 'heroSection'
+                    ? 'ring-2 ring-inset ring-blue-500'
+                    : ''
                 }`}
               >
-                {/* Hero Title */}
-                <div
-                  onMouseEnter={() => options.interactiveEdit && setHoveredElement('heroTitle')}
-                  onMouseLeave={() => options.interactiveEdit && setHoveredElement(null)}
-                  onClick={(e) => {
-                    if (!options.interactiveEdit) return
-                    e.stopPropagation()
-                    onSelectElement('heroTitle')
-                  }}
-                  onDoubleClick={(e) => {
-                    if (!options.interactiveEdit) return
-                    e.stopPropagation()
-                    startInlineEdit('heroTitle', site.heroTitle)
-                  }}
-                  className={`relative inline-block px-2 py-1 rounded-xl transition ${
-                    options.interactiveEdit
-                      ? 'cursor-pointer hover:ring-2 hover:ring-blue-400'
-                      : ''
-                  } ${
-                    options.interactiveEdit && selectedElement === 'heroTitle'
-                      ? 'ring-2 ring-blue-500'
-                      : ''
-                  } ${lastEditedTarget === 'heroTitle' && showPulseBadge ? 'animate-edit-pulse' : ''}`}
-                >
-                  {options.interactiveEdit &&
-                    renderFloatingToolbar('heroTitle', 'Título', site.heroTitle, 'hero', 'top')}
+                {options.interactiveEdit &&
+                  renderFloatingToolbar('heroSection', 'Portada', undefined, 'hero', 'bottom')}
 
-                  {options.interactiveEdit && inlineEditingKey === 'heroTitle' ? (
-                    <input
-                      type="text"
-                      autoFocus
-                      value={inlineDraft}
-                      onChange={(e) => setInlineDraft(e.target.value)}
-                      onBlur={() => commitInlineEdit('heroTitle')}
-                      onKeyDown={(e) => e.key === 'Enter' && commitInlineEdit('heroTitle')}
-                      className="px-2.5 py-1 text-base font-black bg-white text-slate-900 rounded-lg border border-blue-500 focus:outline-none w-72 text-center"
-                    />
-                  ) : (
-                    <h1
-                      className={`font-black leading-tight ${titleSizeClass} ${
-                        isRustic
-                          ? 'text-amber-50'
-                          : isUrban
-                          ? 'text-yellow-400 uppercase italic'
-                          : 'text-slate-900'
-                      }`}
-                    >
-                      {site.heroTitle || tpl.defaultHeroTitle}
-                    </h1>
-                  )}
-                  {options.interactiveEdit && renderPulseFeedback('heroTitle')}
-                </div>
-
-                {/* Subtitle / Slogan */}
                 <div
-                  onMouseEnter={() => options.interactiveEdit && setHoveredElement('heroSubtitle')}
-                  onMouseLeave={() => options.interactiveEdit && setHoveredElement(null)}
-                  onClick={(e) => {
-                    if (!options.interactiveEdit) return
-                    e.stopPropagation()
-                    onSelectElement('heroSubtitle')
-                  }}
-                  onDoubleClick={(e) => {
-                    if (!options.interactiveEdit) return
-                    e.stopPropagation()
-                    startInlineEdit('heroSubtitle', site.heroSubtitle)
-                  }}
-                  className={`relative mt-2 max-w-md mx-auto px-2 py-0.5 rounded-lg transition ${
-                    options.interactiveEdit
-                      ? 'cursor-pointer hover:ring-2 hover:ring-blue-400'
-                      : ''
+                  style={
+                    isCardHero
+                      ? { background: d.heroBg, color: d.heroTextColor, borderColor: d.borderColor }
+                      : undefined
+                  }
+                  className={`${
+                    isCardHero ? `${radiusClass} p-5 sm:p-7 border shadow-sm` : ''
                   } ${
-                    options.interactiveEdit && selectedElement === 'heroSubtitle'
-                      ? 'ring-2 ring-blue-500'
-                      : ''
-                  } ${
-                    lastEditedTarget === 'heroSubtitle' && showPulseBadge
-                      ? 'animate-edit-pulse'
-                      : ''
+                    isSplit
+                      ? 'grid grid-cols-12 gap-5 items-center text-left'
+                      : isMinimal
+                      ? 'text-left max-w-2xl'
+                      : 'text-center max-w-xl mx-auto'
                   }`}
                 >
-                  {options.interactiveEdit &&
-                    renderFloatingToolbar('heroSubtitle', 'Subtítulo', site.heroSubtitle)}
+                  <div className={isSplit ? 'col-span-7 space-y-2.5' : 'space-y-2.5'}>
+                    {/* Hero Badge */}
+                    {(site.heroBadge || options.interactiveEdit) && (
+                      <div
+                        onClick={(e) => {
+                          if (!options.interactiveEdit) return
+                          e.stopPropagation()
+                          onSelectElement('heroBadge')
+                        }}
+                        onDoubleClick={(e) => {
+                          if (!options.interactiveEdit) return
+                          e.stopPropagation()
+                          startInlineEdit('heroBadge', site.heroBadge)
+                        }}
+                        className={`relative inline-block rounded-full transition ${
+                          options.interactiveEdit
+                            ? 'cursor-pointer hover:ring-2 hover:ring-blue-400'
+                            : ''
+                        } ${
+                          options.interactiveEdit && selectedElement === 'heroBadge'
+                            ? 'ring-2 ring-blue-500'
+                            : ''
+                        }`}
+                      >
+                        {options.interactiveEdit &&
+                          renderFloatingToolbar('heroBadge', 'Etiqueta', site.heroBadge)}
 
-                  {options.interactiveEdit && inlineEditingKey === 'heroSubtitle' ? (
-                    <input
-                      type="text"
-                      autoFocus
-                      value={inlineDraft}
-                      onChange={(e) => setInlineDraft(e.target.value)}
-                      onBlur={() => commitInlineEdit('heroSubtitle')}
-                      onKeyDown={(e) => e.key === 'Enter' && commitInlineEdit('heroSubtitle')}
-                      className="w-full px-2 py-1 text-xs font-medium bg-white text-slate-900 rounded border border-blue-500 focus:outline-none text-center"
-                    />
-                  ) : (
-                    <p
-                      className={`text-xs sm:text-sm leading-relaxed ${
-                        isRustic
-                          ? 'text-amber-100/95'
-                          : isUrban
-                          ? 'text-slate-300'
-                          : 'text-slate-600'
-                      }`}
-                    >
-                      {site.heroSubtitle || site.slogan}
-                    </p>
-                  )}
-                  {options.interactiveEdit && renderPulseFeedback('heroSubtitle')}
-                </div>
+                        {options.interactiveEdit && inlineEditingKey === 'heroBadge' ? (
+                          <input
+                            type="text"
+                            autoFocus
+                            value={inlineDraft}
+                            onChange={(e) => setInlineDraft(e.target.value)}
+                            onBlur={() => commitInlineEdit('heroBadge')}
+                            onKeyDown={(e) => e.key === 'Enter' && commitInlineEdit('heroBadge')}
+                            className="px-2.5 py-0.5 text-[11px] font-bold bg-white text-slate-900 rounded-full border border-blue-500 focus:outline-none"
+                          />
+                        ) : (
+                          <span
+                            className="inline-block px-3 py-1 rounded-full text-[11px] font-bold border"
+                            style={{
+                              borderColor: d.accentColor,
+                              backgroundColor: `${d.accentColor}1f`,
+                              color: d.heroTextColor
+                            }}
+                          >
+                            {site.heroBadge || 'Etiqueta'}
+                          </span>
+                        )}
+                      </div>
+                    )}
 
-                {/* Hero CTA Button */}
-                <div
-                  onMouseEnter={() => options.interactiveEdit && setHoveredElement('ctaButton')}
-                  onMouseLeave={() => options.interactiveEdit && setHoveredElement(null)}
-                  onClick={(e) => {
-                    if (options.interactiveEdit) {
-                      e.stopPropagation()
-                      onSelectElement('ctaButton')
-                    }
-                  }}
-                  onDoubleClick={(e) => {
-                    if (!options.interactiveEdit) return
-                    e.stopPropagation()
-                    startInlineEdit('ctaButton', site.buttonText)
-                  }}
-                  className={`relative inline-block mt-3.5 rounded-full transition ${
-                    options.interactiveEdit
-                      ? 'cursor-pointer hover:ring-2 hover:ring-blue-400 ring-offset-2'
-                      : ''
-                  } ${
-                    options.interactiveEdit && selectedElement === 'ctaButton'
-                      ? 'ring-2 ring-blue-500 ring-offset-2'
-                      : ''
-                  } ${lastEditedTarget === 'ctaButton' && showPulseBadge ? 'animate-edit-pulse' : ''}`}
-                >
-                  {options.interactiveEdit &&
-                    renderFloatingToolbar('ctaButton', 'Botón', site.buttonText)}
-
-                  {options.interactiveEdit && inlineEditingKey === 'ctaButton' ? (
-                    <input
-                      type="text"
-                      autoFocus
-                      value={inlineDraft}
-                      onChange={(e) => setInlineDraft(e.target.value)}
-                      onBlur={() => commitInlineEdit('ctaButton')}
-                      onKeyDown={(e) => e.key === 'Enter' && commitInlineEdit('ctaButton')}
-                      className="px-3 py-1 text-xs font-bold bg-white text-slate-900 rounded-full border border-blue-500 focus:outline-none text-center"
-                    />
-                  ) : (
-                    <button
-                      type="button"
+                    {/* Hero Title */}
+                    <div
+                      onMouseEnter={() => options.interactiveEdit && setHoveredElement('heroTitle')}
+                      onMouseLeave={() => options.interactiveEdit && setHoveredElement(null)}
                       onClick={(e) => {
-                        if (options.interactiveEdit) return
+                        if (!options.interactiveEdit) return
                         e.stopPropagation()
-                        if (site.items[0]) {
-                          setOrderModalItem(site.items[0])
-                        } else {
-                          window.open(
-                            buildWhatsAppUrl(
-                              site.whatsappNumber,
-                              `Hola ${site.businessName}, quisiera consultar por su catálogo.`
-                            ),
-                            '_blank',
-                            'noopener,noreferrer'
-                          )
-                        }
+                        onSelectElement('heroTitle')
                       }}
-                      style={{
-                        backgroundColor: accentBg,
-                        color: buttonTextColor
+                      onDoubleClick={(e) => {
+                        if (!options.interactiveEdit) return
+                        e.stopPropagation()
+                        startInlineEdit('heroTitle', site.heroTitle)
                       }}
-                      className={`px-4 py-2 rounded-full font-bold text-xs shadow-sm transition hover:scale-105 cursor-pointer ${
-                        isUrban ? 'uppercase tracking-wider font-black' : ''
+                      className={`relative rounded-xl px-1.5 py-0.5 transition ${
+                        options.interactiveEdit
+                          ? 'cursor-pointer hover:ring-2 hover:ring-blue-400'
+                          : ''
+                      } ${
+                        options.interactiveEdit && selectedElement === 'heroTitle'
+                          ? 'ring-2 ring-blue-500'
+                          : ''
+                      } ${
+                        lastEditedTarget === 'heroTitle' && showPulseBadge
+                          ? 'animate-edit-pulse'
+                          : ''
                       }`}
                     >
-                      {site.buttonText || tpl.defaultButtonText}
-                    </button>
+                      {options.interactiveEdit &&
+                        renderFloatingToolbar('heroTitle', 'Título', site.heroTitle)}
+
+                      {options.interactiveEdit && inlineEditingKey === 'heroTitle' ? (
+                        <input
+                          type="text"
+                          autoFocus
+                          value={inlineDraft}
+                          onChange={(e) => setInlineDraft(e.target.value)}
+                          onBlur={() => commitInlineEdit('heroTitle')}
+                          onKeyDown={(e) => e.key === 'Enter' && commitInlineEdit('heroTitle')}
+                          className="w-full px-2.5 py-1 text-base font-black bg-white text-slate-900 rounded-lg border border-blue-500 focus:outline-none"
+                        />
+                      ) : (
+                        <h1
+                          className={`font-black leading-tight ${titleSizeClass} ${
+                            d.fontStyle === 'display' ? 'uppercase' : ''
+                          }`}
+                          style={{ color: d.heroTextColor }}
+                        >
+                          {site.heroTitle}
+                        </h1>
+                      )}
+                      {options.interactiveEdit && renderPulseFeedback('heroTitle')}
+                    </div>
+
+                    {/* Hero Subtitle */}
+                    <div
+                      onMouseEnter={() =>
+                        options.interactiveEdit && setHoveredElement('heroSubtitle')
+                      }
+                      onMouseLeave={() => options.interactiveEdit && setHoveredElement(null)}
+                      onClick={(e) => {
+                        if (!options.interactiveEdit) return
+                        e.stopPropagation()
+                        onSelectElement('heroSubtitle')
+                      }}
+                      onDoubleClick={(e) => {
+                        if (!options.interactiveEdit) return
+                        e.stopPropagation()
+                        startInlineEdit('heroSubtitle', site.heroSubtitle)
+                      }}
+                      className={`relative rounded-lg px-1.5 py-0.5 transition ${
+                        options.interactiveEdit
+                          ? 'cursor-pointer hover:ring-2 hover:ring-blue-400'
+                          : ''
+                      } ${
+                        options.interactiveEdit && selectedElement === 'heroSubtitle'
+                          ? 'ring-2 ring-blue-500'
+                          : ''
+                      } ${
+                        lastEditedTarget === 'heroSubtitle' && showPulseBadge
+                          ? 'animate-edit-pulse'
+                          : ''
+                      }`}
+                    >
+                      {options.interactiveEdit &&
+                        renderFloatingToolbar('heroSubtitle', 'Subtítulo', site.heroSubtitle)}
+
+                      {options.interactiveEdit && inlineEditingKey === 'heroSubtitle' ? (
+                        <input
+                          type="text"
+                          autoFocus
+                          value={inlineDraft}
+                          onChange={(e) => setInlineDraft(e.target.value)}
+                          onBlur={() => commitInlineEdit('heroSubtitle')}
+                          onKeyDown={(e) => e.key === 'Enter' && commitInlineEdit('heroSubtitle')}
+                          className="w-full px-2 py-1 text-xs font-medium bg-white text-slate-900 rounded border border-blue-500 focus:outline-none"
+                        />
+                      ) : (
+                        <p className="text-xs sm:text-sm leading-relaxed opacity-90">
+                          {site.heroSubtitle}
+                        </p>
+                      )}
+                      {options.interactiveEdit && renderPulseFeedback('heroSubtitle')}
+                    </div>
+
+                    {/* Hero CTA Button */}
+                    <div
+                      className={`pt-1 flex flex-wrap gap-2 ${
+                        isSplit || isMinimal ? 'justify-start' : 'justify-center'
+                      }`}
+                    >
+                      <div
+                        onMouseEnter={() =>
+                          options.interactiveEdit && setHoveredElement('ctaButton')
+                        }
+                        onMouseLeave={() => options.interactiveEdit && setHoveredElement(null)}
+                        onClick={(e) => {
+                          if (options.interactiveEdit) {
+                            e.stopPropagation()
+                            onSelectElement('ctaButton')
+                          }
+                        }}
+                        onDoubleClick={(e) => {
+                          if (!options.interactiveEdit) return
+                          e.stopPropagation()
+                          startInlineEdit('ctaButton', site.buttonText)
+                        }}
+                        className={`relative inline-block rounded-full transition ${
+                          options.interactiveEdit
+                            ? 'cursor-pointer hover:ring-2 hover:ring-blue-400 ring-offset-2'
+                            : ''
+                        } ${
+                          options.interactiveEdit && selectedElement === 'ctaButton'
+                            ? 'ring-2 ring-blue-500 ring-offset-2'
+                            : ''
+                        } ${
+                          lastEditedTarget === 'ctaButton' && showPulseBadge
+                            ? 'animate-edit-pulse'
+                            : ''
+                        }`}
+                      >
+                        {options.interactiveEdit &&
+                          renderFloatingToolbar('ctaButton', 'Botón', site.buttonText)}
+
+                        {options.interactiveEdit && inlineEditingKey === 'ctaButton' ? (
+                          <input
+                            type="text"
+                            autoFocus
+                            value={inlineDraft}
+                            onChange={(e) => setInlineDraft(e.target.value)}
+                            onBlur={() => commitInlineEdit('ctaButton')}
+                            onKeyDown={(e) => e.key === 'Enter' && commitInlineEdit('ctaButton')}
+                            className="px-3 py-1 text-xs font-bold bg-white text-slate-900 rounded-full border border-blue-500 focus:outline-none text-center"
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              if (options.interactiveEdit) return
+                              e.stopPropagation()
+                              if (site.items[0]) {
+                                setOrderModalItem(site.items[0])
+                              } else {
+                                window.open(
+                                  buildWhatsAppUrl(
+                                    site.whatsappNumber,
+                                    `Hola ${site.businessName || 'hola'}, vi tu web ${fullDomain} y quiero consultar.`
+                                  ),
+                                  '_blank',
+                                  'noopener,noreferrer'
+                                )
+                              }
+                            }}
+                            style={{
+                              backgroundColor: d.accentColor,
+                              color: accentTextColor
+                            }}
+                            className={`px-5 py-2.5 rounded-full font-extrabold text-xs shadow-sm transition hover:scale-105 cursor-pointer ${
+                              d.fontStyle === 'display' ? 'uppercase tracking-wider' : ''
+                            }`}
+                          >
+                            {site.buttonText}
+                          </button>
+                        )}
+                      </div>
+
+                      {site.secondaryButtonText?.trim() && (
+                        <span
+                          className="px-4 py-2.5 rounded-full font-bold text-xs border opacity-90"
+                          style={{ borderColor: d.heroTextColor }}
+                        >
+                          {site.secondaryButtonText}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Hero Cover Image (Split layout or if user uploaded a hero image) */}
+                  {(isSplit || site.heroImageDataUrl) && !options.compactSplit && (
+                    <div className={isSplit ? 'col-span-5' : 'mt-4'}>
+                      {site.heroImageDataUrl ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={site.heroImageDataUrl}
+                          alt="Portada"
+                          className={`w-full h-44 object-cover ${radiusClass} border shadow-sm`}
+                          style={{ borderColor: d.borderColor }}
+                        />
+                      ) : options.interactiveEdit ? (
+                        <div
+                          className={`w-full h-36 ${radiusClass} border-2 border-dashed flex flex-col items-center justify-center p-3 text-center opacity-75`}
+                          style={{ borderColor: d.heroTextColor }}
+                        >
+                          <ImagePlus className="w-6 h-6 mb-1" />
+                          <span className="text-[11px] font-bold">
+                            Foto de portada (súbela en el panel izquierdo)
+                          </span>
+                        </div>
+                      ) : null}
+                    </div>
                   )}
-                  {options.interactiveEdit && renderPulseFeedback('ctaButton')}
                 </div>
               </div>
             )
           }
 
-          // CATALOG SECTION
+          // 3. HIGHLIGHTS / TRUST BADGES
+          if (sectionKey === 'highlights') {
+            return (
+              <div
+                key="highlights"
+                onMouseEnter={() =>
+                  options.interactiveEdit && setHoveredElement('highlightsSection')
+                }
+                onMouseLeave={() => options.interactiveEdit && setHoveredElement(null)}
+                onClick={(e) => {
+                  if (!options.interactiveEdit) return
+                  e.stopPropagation()
+                  onSelectElement('highlightsSection')
+                }}
+                style={{ borderColor: d.borderColor }}
+                className={`relative px-4 sm:px-6 py-4 border-b transition ${
+                  options.interactiveEdit ? 'cursor-pointer' : ''
+                } ${
+                  options.interactiveEdit && selectedElement === 'highlightsSection'
+                    ? 'ring-2 ring-inset ring-blue-500'
+                    : ''
+                }`}
+              >
+                {options.interactiveEdit &&
+                  renderFloatingToolbar(
+                    'highlightsSection',
+                    'Puntos fuertes',
+                    undefined,
+                    'highlights'
+                  )}
+                <div
+                  className={`grid gap-2.5 ${
+                    options.compactSplit || deviceView === 'mobile'
+                      ? 'grid-cols-1'
+                      : 'grid-cols-1 sm:grid-cols-3'
+                  }`}
+                >
+                  {site.highlights.map((hl) => (
+                    <div
+                      key={hl.id}
+                      style={{
+                        backgroundColor: d.surfaceBg,
+                        borderColor: d.borderColor
+                      }}
+                      className={`p-3 border ${radiusClass} flex items-start gap-2.5 text-left`}
+                    >
+                      <span className="text-lg leading-none shrink-0">{hl.emoji}</span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-extrabold">{hl.title}</div>
+                        <p
+                          className="text-[11px] leading-snug mt-0.5"
+                          style={{ color: d.mutedTextColor }}
+                        >
+                          {hl.detail}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )
+          }
+
+          // 4. CATALOG SECTION (User-built, empty at start!)
           if (sectionKey === 'catalog') {
             return (
               <div
@@ -702,98 +954,158 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                   e.stopPropagation()
                   onSelectElement('catalogSection')
                 }}
-                className={`relative p-3.5 sm:p-4 flex-1 transition ${
+                className={`relative p-4 sm:p-5 flex-1 transition ${
                   options.interactiveEdit && selectedElement === 'catalogSection'
                     ? 'ring-2 ring-inset ring-blue-400'
                     : ''
                 }`}
               >
                 {options.interactiveEdit &&
-                  renderFloatingToolbar('catalogSection', 'Catálogo', undefined, 'catalog')}
+                  renderFloatingToolbar(
+                    'catalogSection',
+                    'Catálogo',
+                    site.catalogTitle,
+                    'catalog'
+                  )}
 
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                  <h3
-                    className={`font-extrabold text-sm ${
-                      isRustic
-                        ? 'text-amber-950 font-serif'
-                        : isUrban
-                        ? 'text-yellow-400 uppercase tracking-wider'
-                        : 'text-slate-900'
-                    }`}
-                  >
-                    {tpl.terms.catalogTitle}
-                  </h3>
-                  <span
-                    className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
-                      isUrban ? 'bg-slate-800 text-slate-300' : 'bg-slate-100 text-slate-600'
-                    }`}
-                  >
-                    {site.items.length} {tpl.terms.itemPlural}
-                  </span>
+                  {options.interactiveEdit && inlineEditingKey === 'catalogSection' ? (
+                    <input
+                      type="text"
+                      autoFocus
+                      value={inlineDraft}
+                      onChange={(e) => setInlineDraft(e.target.value)}
+                      onBlur={() => commitInlineEdit('catalogSection')}
+                      onKeyDown={(e) => e.key === 'Enter' && commitInlineEdit('catalogSection')}
+                      className="px-2 py-0.5 text-sm font-extrabold bg-white text-slate-900 rounded border border-blue-500 focus:outline-none"
+                    />
+                  ) : (
+                    <h3 className="font-extrabold text-sm sm:text-base">{site.catalogTitle}</h3>
+                  )}
+
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="text-[11px] font-bold px-2.5 py-0.5 rounded-full border"
+                      style={{
+                        backgroundColor: d.surfaceBg,
+                        borderColor: d.borderColor,
+                        color: d.mutedTextColor
+                      }}
+                    >
+                      {site.items.length} {site.itemPlural}
+                    </span>
+                    {options.interactiveEdit && !options.compactSplit && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          onAddBlankItemFromCanvas()
+                        }}
+                        style={{ backgroundColor: d.accentColor, color: accentTextColor }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold shadow-2xs hover:opacity-90 cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" /> Agregar
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {!options.compactSplit && groups.length > 1 && (
                   <div className="flex gap-1.5 overflow-x-auto pb-2.5">
-                    {['Todos', ...groups.map((g) => g.category)].map((cat) => (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setActiveCategoryFilter(cat)
-                        }}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition shrink-0 cursor-pointer ${
-                          activeCategoryFilter === cat
-                            ? isUrban
-                              ? 'bg-yellow-400 text-slate-950'
-                              : isRustic
-                              ? 'bg-amber-800 text-white'
-                              : 'bg-violet-600 text-white'
-                            : isUrban
-                            ? 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                        }`}
-                      >
-                        {cat}
-                      </button>
-                    ))}
+                    {['Todos', ...groups.map((g) => g.category)].map((cat) => {
+                      const active = activeCategoryFilter === cat
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setActiveCategoryFilter(cat)
+                          }}
+                          style={
+                            active
+                              ? { backgroundColor: d.accentColor, color: accentTextColor }
+                              : {
+                                  backgroundColor: d.surfaceBg,
+                                  color: d.textColor,
+                                  borderColor: d.borderColor
+                                }
+                          }
+                          className="px-3 py-1 rounded-full text-[11px] font-bold border transition shrink-0 cursor-pointer"
+                        >
+                          {cat}
+                        </button>
+                      )
+                    })}
                   </div>
                 )}
 
                 {site.items.length === 0 ? (
-                  <div className="p-6 rounded-xl border-2 border-dashed border-slate-300 text-center text-xs text-slate-500">
-                    Agrega {tpl.terms.itemPlural} en Catálogo para verlos aquí.
+                  <div
+                    style={{
+                      backgroundColor: d.surfaceBg,
+                      borderColor: d.borderColor
+                    }}
+                    className={`p-6 ${radiusClass} border-2 border-dashed text-center space-y-2.5`}
+                  >
+                    <p className="text-xs sm:text-sm font-bold">
+                      Tu catálogo está listo para que agregues tus propios {site.itemPlural}
+                    </p>
+                    <p className="text-xs" style={{ color: d.mutedTextColor }}>
+                      Aquí aparecerán exactamente los {site.itemPlural} que tú subas o crees, con su precio y botón a WhatsApp.
+                    </p>
+                    {options.interactiveEdit && !options.compactSplit && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          onAddBlankItemFromCanvas()
+                        }}
+                        style={{ backgroundColor: d.accentColor, color: accentTextColor }}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-extrabold shadow-xs hover:opacity-90 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Agregar mi primer {site.itemSingular}
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <div className="space-y-4">
                     {visibleGroups.map((group) => (
                       <div key={group.category} className="space-y-2">
                         <h4
-                          className={`text-[11px] font-extrabold uppercase tracking-wider ${
-                            isRustic
-                              ? 'text-amber-800'
-                              : isUrban
-                              ? 'text-slate-300'
-                              : 'text-violet-700'
-                          }`}
+                          className="text-[11px] font-extrabold uppercase tracking-wider"
+                          style={{ color: d.accentColor }}
                         >
                           {group.category}
                         </h4>
 
-                        <div
-                          className={`grid gap-2.5 ${
-                            options.compactSplit || deviceView === 'mobile'
-                              ? 'grid-cols-1'
-                              : site.cardSize === 'large'
-                              ? 'grid-cols-1'
-                              : 'grid-cols-1 sm:grid-cols-2'
-                          }`}
-                        >
+                        <div className={`grid gap-2.5 ${cardGridClass}`}>
                           {group.items.map((item) => {
                             const itemKey: SelectedElementKey = `item:${item.id}`
                             const isCardSelected =
                               options.interactiveEdit &&
                               (selectedElement === itemKey || hoveredElement === itemKey)
+
+                            const cardSurfaceStyle: React.CSSProperties =
+                              d.cardStyle === 'minimal'
+                                ? {
+                                    backgroundColor: 'transparent',
+                                    borderColor: 'transparent',
+                                    borderBottomColor: d.borderColor
+                                  }
+                                : d.cardStyle === 'soft'
+                                ? {
+                                    backgroundColor: d.surfaceBg,
+                                    borderColor: 'transparent'
+                                  }
+                                : {
+                                    backgroundColor: d.surfaceBg,
+                                    borderColor: d.borderColor
+                                  }
+
+                            const isVerticalCard =
+                              d.catalogLayout === 'grid-3' || d.catalogLayout === 'showcase'
 
                             return (
                               <div
@@ -809,22 +1121,19 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                                   e.stopPropagation()
                                   onSelectElement(itemKey)
                                 }}
-                                className={`relative rounded-xl border transition-all duration-200 flex gap-2.5 text-left ${
-                                  site.cardSize === 'large'
+                                style={cardSurfaceStyle}
+                                className={`relative border transition-all duration-200 flex ${
+                                  isVerticalCard ? 'flex-col' : 'flex-row'
+                                } gap-2.5 text-left ${radiusClass} ${
+                                  d.fontScale === 'large'
                                     ? 'p-3.5'
-                                    : site.cardSize === 'compact'
+                                    : d.fontScale === 'compact'
                                     ? 'p-2'
                                     : 'p-2.5'
                                 } ${
-                                  site.cardElevation
-                                    ? 'hover:-translate-y-1 hover:shadow-md shadow-xs'
-                                    : 'shadow-2xs'
-                                } ${
-                                  isRustic
-                                    ? 'bg-amber-50/80 border-amber-300 text-amber-950'
-                                    : isUrban
-                                    ? 'bg-slate-900 border-slate-700 text-white'
-                                    : 'bg-white border-slate-200 text-slate-900'
+                                  d.cardStyle === 'elevated' || d.cardElevation
+                                    ? 'shadow-sm hover:-translate-y-0.5 hover:shadow-md'
+                                    : ''
                                 } ${
                                   options.interactiveEdit
                                     ? 'cursor-pointer hover:ring-2 hover:ring-blue-400'
@@ -842,10 +1151,10 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                                 {options.interactiveEdit && isCardSelected && (
                                   <div
                                     onClick={(e) => e.stopPropagation()}
-                                    className="absolute -top-9 left-2 bg-slate-950 text-white text-[10px] font-bold px-2.5 py-1 rounded-lg shadow-xl flex items-center gap-2 z-30 whitespace-nowrap animate-fadeIn"
+                                    className="absolute -top-8 left-2 bg-slate-950 text-white text-[10px] font-bold px-2.5 py-1 rounded-lg shadow-xl flex items-center gap-2 z-30 whitespace-nowrap animate-fadeIn"
                                   >
                                     <span className="bg-blue-600 px-1.5 py-0.5 rounded">
-                                      Producto
+                                      {site.itemSingular}
                                     </span>
                                     <button
                                       type="button"
@@ -853,19 +1162,14 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                                       className="text-amber-300 hover:text-amber-200 flex items-center gap-1 cursor-pointer"
                                     >
                                       <Star className="w-2.5 h-2.5 fill-amber-300" />
-                                      {item.isFeatured ? 'Quitar destacado' : 'Destacar'}
+                                      {item.isFeatured ? 'Quitar dest.' : 'Destacar'}
                                     </button>
                                     <button
                                       type="button"
-                                      onClick={() =>
-                                        onDirectUpdate(
-                                          { cardElevation: !site.cardElevation },
-                                          itemKey
-                                        )
-                                      }
-                                      className="hover:text-emerald-300 cursor-pointer"
+                                      onClick={() => onDeleteItemFromCanvas(item.id)}
+                                      className="text-rose-300 hover:text-rose-200 flex items-center gap-0.5 cursor-pointer"
                                     >
-                                      ✨ {site.cardElevation ? 'Quitar relieve' : 'Relieve'}
+                                      <Trash2 className="w-2.5 h-2.5" />
                                     </button>
                                   </div>
                                 )}
@@ -874,7 +1178,11 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                                   image={item.image}
                                   alt={item.name}
                                   className={
-                                    site.cardSize === 'large'
+                                    isVerticalCard
+                                      ? d.catalogLayout === 'showcase'
+                                        ? 'w-full h-36'
+                                        : 'w-full h-24'
+                                      : d.fontScale === 'large'
                                       ? 'w-16 h-16 shrink-0'
                                       : 'w-14 h-14 shrink-0'
                                   }
@@ -886,13 +1194,8 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                                       {item.name}
                                     </h5>
                                     <span
-                                      className={`text-xs font-black whitespace-nowrap shrink-0 ${
-                                        isRustic
-                                          ? 'text-amber-900'
-                                          : isUrban
-                                          ? 'text-yellow-400'
-                                          : 'text-violet-700'
-                                      }`}
+                                      className="text-xs font-black whitespace-nowrap shrink-0"
+                                      style={{ color: d.accentColor }}
                                     >
                                       {formatPEN(item.price)}
                                     </span>
@@ -900,36 +1203,27 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
 
                                   {item.isFeatured && (
                                     <span
-                                      className={`inline-flex items-center gap-1 text-[10px] font-extrabold px-1.5 py-0.5 rounded ${
-                                        isUrban
-                                          ? 'bg-yellow-400 text-slate-950'
-                                          : 'bg-amber-200 text-amber-950'
-                                      }`}
+                                      className="inline-flex items-center gap-1 text-[10px] font-extrabold px-1.5 py-0.5 rounded"
+                                      style={{
+                                        backgroundColor: `${d.accentColor}22`,
+                                        color: d.accentColor
+                                      }}
                                     >
                                       <Star className="w-2.5 h-2.5 fill-current" />
-                                      {item.badge || tpl.terms.featuredBadge}
+                                      {item.badge || site.featuredBadge}
                                     </span>
                                   )}
 
                                   {item.wholesalePrice && item.wholesalePrice > 0 && (
-                                    <div
-                                      className={`text-[10px] font-bold ${
-                                        isUrban ? 'text-emerald-400' : 'text-emerald-800'
-                                      }`}
-                                    >
+                                    <div className="text-[10px] font-bold text-emerald-700">
                                       Por mayor: {formatPEN(item.wholesalePrice)}{' '}
                                       {item.wholesaleLabel ? `(${item.wholesaleLabel})` : ''}
                                     </div>
                                   )}
 
                                   <p
-                                    className={`text-[11px] text-left leading-snug line-clamp-2 ${
-                                      isRustic
-                                        ? 'text-amber-900/85'
-                                        : isUrban
-                                        ? 'text-slate-300'
-                                        : 'text-slate-600'
-                                    }`}
+                                    className="text-[11px] text-left leading-snug line-clamp-2"
+                                    style={{ color: d.mutedTextColor }}
                                   >
                                     {item.description}
                                   </p>
@@ -943,13 +1237,13 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                                           setOrderModalItem(item)
                                         }}
                                         style={{
-                                          backgroundColor: accentBg,
-                                          color: buttonTextColor
+                                          backgroundColor: d.accentColor,
+                                          color: accentTextColor
                                         }}
                                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-extrabold shadow-2xs hover:opacity-90 transition cursor-pointer"
                                       >
                                         <MessageCircle className="w-3 h-3" />
-                                        {tpl.terms.orderAction}
+                                        {site.orderAction}
                                       </button>
                                     </div>
                                   )}
@@ -966,7 +1260,122 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
             )
           }
 
-          // CONTACT / WHATSAPP BLOCK
+          // 5. STORY / ABOUT SECTION
+          if (sectionKey === 'story') {
+            return (
+              <div
+                key="story"
+                onMouseEnter={() => options.interactiveEdit && setHoveredElement('storySection')}
+                onMouseLeave={() => options.interactiveEdit && setHoveredElement(null)}
+                onClick={(e) => {
+                  if (!options.interactiveEdit) return
+                  e.stopPropagation()
+                  onSelectElement('storySection')
+                }}
+                onDoubleClick={(e) => {
+                  if (!options.interactiveEdit) return
+                  e.stopPropagation()
+                  startInlineEdit('storySection', site.storyTitle)
+                }}
+                style={{
+                  backgroundColor: d.surfaceBg,
+                  borderColor: d.borderColor
+                }}
+                className={`relative mx-4 mb-4 p-4 border ${radiusClass} transition ${
+                  options.interactiveEdit ? 'cursor-pointer hover:ring-2 hover:ring-blue-400' : ''
+                } ${
+                  options.interactiveEdit && selectedElement === 'storySection'
+                    ? 'ring-2 ring-blue-500'
+                    : ''
+                }`}
+              >
+                {options.interactiveEdit &&
+                  renderFloatingToolbar('storySection', 'Historia', site.storyTitle, 'story')}
+                <div className="flex flex-col sm:flex-row gap-3.5 items-center text-left">
+                  {site.storyImageDataUrl && (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={site.storyImageDataUrl}
+                      alt={site.storyTitle}
+                      className={`w-24 h-24 object-cover ${radiusClass} shrink-0 border`}
+                      style={{ borderColor: d.borderColor }}
+                    />
+                  )}
+                  <div className="space-y-1 flex-1">
+                    {options.interactiveEdit && inlineEditingKey === 'storySection' ? (
+                      <input
+                        type="text"
+                        autoFocus
+                        value={inlineDraft}
+                        onChange={(e) => setInlineDraft(e.target.value)}
+                        onBlur={() => commitInlineEdit('storySection')}
+                        onKeyDown={(e) => e.key === 'Enter' && commitInlineEdit('storySection')}
+                        className="px-2 py-0.5 text-sm font-extrabold bg-white text-slate-900 rounded border border-blue-500 focus:outline-none"
+                      />
+                    ) : (
+                      <h4 className="text-sm font-extrabold">{site.storyTitle}</h4>
+                    )}
+                    <p className="text-xs leading-relaxed" style={{ color: d.mutedTextColor }}>
+                      {site.storyText}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )
+          }
+
+          // 6. TESTIMONIALS SECTION
+          if (sectionKey === 'testimonials') {
+            return (
+              <div
+                key="testimonials"
+                onMouseEnter={() =>
+                  options.interactiveEdit && setHoveredElement('testimonialsSection')
+                }
+                onMouseLeave={() => options.interactiveEdit && setHoveredElement(null)}
+                onClick={(e) => {
+                  if (!options.interactiveEdit) return
+                  e.stopPropagation()
+                  onSelectElement('testimonialsSection')
+                }}
+                className={`relative mx-4 mb-4 p-3.5 border ${radiusClass} space-y-2 transition ${
+                  options.interactiveEdit ? 'cursor-pointer hover:ring-2 hover:ring-blue-400' : ''
+                } ${
+                  options.interactiveEdit && selectedElement === 'testimonialsSection'
+                    ? 'ring-2 ring-blue-500'
+                    : ''
+                }`}
+                style={{ borderColor: d.borderColor }}
+              >
+                {options.interactiveEdit &&
+                  renderFloatingToolbar(
+                    'testimonialsSection',
+                    'Opiniones',
+                    undefined,
+                    'testimonials'
+                  )}
+                <h4 className="text-xs font-extrabold uppercase tracking-wider opacity-80">
+                  Lo que dicen nuestros clientes
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {site.testimonials.map((t) => (
+                    <div
+                      key={t.id}
+                      style={{ backgroundColor: d.surfaceBg, borderColor: d.borderColor }}
+                      className={`p-3 border ${radiusClass} text-left space-y-1`}
+                    >
+                      <p className="text-xs italic">&ldquo;{t.quote}&rdquo;</p>
+                      <span className="block text-[11px] font-bold" style={{ color: d.accentColor }}>
+                        — {t.author}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )
+          }
+
+          // 7. CONTACT SECTION
           if (sectionKey === 'contact') {
             return (
               <div
@@ -980,13 +1389,11 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                   e.stopPropagation()
                   onSelectElement('contactSection')
                 }}
-                className={`relative mx-3.5 mb-3.5 p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-left transition ${
-                  isRustic
-                    ? 'bg-amber-100/70 border-amber-300 text-amber-950'
-                    : isUrban
-                    ? 'bg-slate-900 border-slate-700 text-slate-100'
-                    : 'bg-emerald-50/70 border-emerald-200 text-emerald-950'
-                } ${
+                style={{
+                  backgroundColor: d.surfaceBg,
+                  borderColor: d.borderColor
+                }}
+                className={`relative mx-4 mb-4 p-3.5 border ${radiusClass} flex flex-wrap items-center justify-between gap-2.5 text-left transition ${
                   options.interactiveEdit ? 'cursor-pointer hover:ring-2 hover:ring-blue-400' : ''
                 } ${
                   options.interactiveEdit && selectedElement === 'contactSection'
@@ -996,27 +1403,44 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
               >
                 {options.interactiveEdit &&
                   renderFloatingToolbar('contactSection', 'Contacto', undefined, 'contact')}
-                <div className="text-xs space-y-0.5">
-                  <span className="font-extrabold block">Atención directa por WhatsApp</span>
-                  <span className="opacity-90 block">
+                <div className="text-xs space-y-1">
+                  <span className="font-extrabold block">{site.contactTitle}</span>
+                  <span className="opacity-90 block font-semibold">
                     {formatWhatsAppDisplay(site.whatsappNumber)}
                   </span>
                   {site.addressOrHours?.trim() && (
-                    <span className="opacity-80 text-[11px] flex items-center gap-1">
+                    <span
+                      className="text-[11px] flex items-center gap-1"
+                      style={{ color: d.mutedTextColor }}
+                    >
                       <MapPin className="w-3 h-3 shrink-0" />
                       {site.addressOrHours}
                     </span>
+                  )}
+                  {site.paymentMethods.length > 0 && (
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {site.paymentMethods.map((pm) => (
+                        <span
+                          key={pm}
+                          className="text-[10px] font-bold px-2 py-0.5 rounded-full border"
+                          style={{ borderColor: d.borderColor, color: d.mutedTextColor }}
+                        >
+                          {pm}
+                        </span>
+                      ))}
+                    </div>
                   )}
                 </div>
                 {!options.interactiveEdit && !options.compactSplit && (
                   <a
                     href={buildWhatsAppUrl(
                       site.whatsappNumber,
-                      `Hola ${site.businessName}, vi tu web ${fullDomain} y quiero hacer una consulta.`
+                      `Hola ${site.businessName || 'hola'}, vi tu web ${fullDomain} y quiero hacer una consulta.`
                     )}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-2xs transition"
+                    style={{ backgroundColor: d.accentColor, color: accentTextColor }}
+                    className="inline-flex items-center gap-1 px-3.5 py-2 rounded-full text-xs font-extrabold shadow-2xs transition hover:opacity-90"
                   >
                     <MessageCircle className="w-3.5 h-3.5" />
                     Escribir ahora
@@ -1028,6 +1452,29 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
 
           return null
         })}
+
+        {/* DIRECT "+ AGREGAR SECCIÓN" STRIP ON CANVAS IN EDIT MODE */}
+        {options.interactiveEdit && !options.compactSplit && hiddenOrUnusedSections.length > 0 && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="mx-4 mb-4 p-2.5 rounded-xl border border-dashed flex flex-wrap items-center justify-center gap-1.5"
+            style={{ borderColor: d.borderColor }}
+          >
+            <span className="text-[11px] font-bold mr-1" style={{ color: d.mutedTextColor }}>
+              Agregar bloque a tu web:
+            </span>
+            {hiddenOrUnusedSections.map((sec) => (
+              <button
+                key={sec.key}
+                type="button"
+                onClick={() => onAddOrShowSection(sec.key)}
+                className="px-2.5 py-1 rounded-full text-[11px] font-bold border bg-white text-slate-700 hover:bg-slate-100 border-slate-300 transition cursor-pointer"
+              >
+                {sec.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     )
   }
@@ -1046,7 +1493,7 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                 ? 'Comparación lado a lado'
                 : isPublished && previewMode === 'customer'
                 ? 'Web Pública (Modo Cliente)'
-                : 'Vista previa en tiempo real'}
+                : 'Tu página web en vivo'}
             </h2>
 
             {!isSplitCompare && (
@@ -1110,12 +1557,11 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
           )}
         </div>
 
-        {/* Clear Mode Indicator Banner */}
         {previewMode === 'edit' && !isSplitCompare && (
-          <div className="px-3 py-1.5 rounded-xl bg-blue-50 border border-blue-200 text-xs font-semibold text-blue-900 flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse shrink-0" />
-            <span>
-              Toca cualquier texto, botón o tarjeta abajo para editarlo con guía de la IA (doble clic para escribir encima).
+          <div className="px-3 py-1.5 rounded-xl bg-blue-50 border border-blue-200 text-xs font-semibold text-blue-900 flex items-center justify-between gap-2">
+            <span className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse shrink-0" />
+              Haz clic en cualquier bloque o texto para editarlo libremente (doble clic para escribir encima).
             </span>
           </div>
         )}
@@ -1124,7 +1570,7 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
           <div className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-900 flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-600 shrink-0" />
             <span>
-              Así la ven tus clientes: prueba tocar cualquier producto para enviar un pedido real por WhatsApp.
+              Vista real de tus clientes: prueba los botones para simular un pedido por WhatsApp.
             </span>
           </div>
         )}
@@ -1142,10 +1588,10 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
             }`}
           >
             <div className="px-3 py-1.5 bg-violet-600 text-white text-xs font-extrabold flex items-center justify-between">
-              <span>Principal ({STYLE_THEME_PRESETS[principalBranch.styleTheme].shortName})</span>
+              <span>Rama Principal</span>
               {activeBranch === 'principal' && <span>✓ Activa</span>}
             </div>
-            <div className="max-h-[500px] overflow-y-auto flex-1 flex flex-col">
+            <div className="max-h-[540px] overflow-y-auto flex-1 flex flex-col">
               {renderSiteBody(principalBranch, { interactiveEdit: false, compactSplit: true })}
             </div>
           </div>
@@ -1161,11 +1607,11 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
             <div className="px-3 py-1.5 bg-orange-500 text-white text-xs font-extrabold flex items-center justify-between">
               <span className="inline-flex items-center gap-1">
                 <GitBranch className="w-3.5 h-3.5" />
-                Alternativa ({STYLE_THEME_PRESETS[alternativeBranch.styleTheme].shortName})
+                Rama Alternativa
               </span>
               {activeBranch === 'alternativa' && <span>✓ Activa</span>}
             </div>
-            <div className="max-h-[500px] overflow-y-auto flex-1 flex flex-col">
+            <div className="max-h-[540px] overflow-y-auto flex-1 flex flex-col">
               {renderSiteBody(alternativeBranch, { interactiveEdit: false, compactSplit: true })}
             </div>
           </div>
@@ -1173,7 +1619,7 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
       ) : (
         /* SINGLE LIVE BROWSER WINDOW */
         <div
-          className={`mx-auto w-full transition-all duration-300 rounded-2xl overflow-hidden shadow-sm flex flex-col bg-slate-50 ${
+          className={`relative mx-auto w-full transition-all duration-300 rounded-2xl overflow-hidden shadow-sm flex flex-col bg-slate-50 ${
             deviceView === 'mobile' ? 'max-w-[360px] ring-8 ring-slate-800' : 'w-full'
           } ${
             previewMode === 'edit'
@@ -1205,23 +1651,24 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
             )}
           </div>
 
-          {/* Browser Viewport Canvas */}
-          <div className="min-h-[480px] max-h-[640px] overflow-y-auto flex flex-col justify-between bg-white">
-            {currentStep === 1 && !businessType ? (
-              <div className="flex-1 flex flex-col items-center justify-center p-8 text-center min-h-[420px]">
-                <div className="w-full max-w-xs border-2 border-dashed border-slate-300 rounded-2xl p-7 flex flex-col items-center justify-center gap-3 bg-slate-50/70">
-                  <Sparkles className="w-8 h-8 text-violet-600" />
-                  <p className="text-sm font-bold text-slate-800">
-                    Responde la pregunta 1 a la izquierda
-                  </p>
-                  <span className="text-xs text-slate-500">
-                    Aquí verás cómo tu web cobra vida al instante mientras conversas con la IA.
-                  </span>
-                </div>
+          {/* Live AI Molding Overlay when Gemini is executing tools */}
+          {isAIBuilding && (
+            <div className="absolute inset-0 top-9 z-40 bg-white/80 backdrop-blur-xs flex flex-col items-center justify-center p-6 text-center animate-fadeIn">
+              <div className="w-12 h-12 rounded-2xl bg-violet-600 text-white flex items-center justify-center shadow-lg mb-3">
+                <Sparkles className="w-6 h-6 animate-pulse" />
               </div>
-            ) : (
-              renderSiteBody(activeBranchState, { interactiveEdit: isEditInteractive })
-            )}
+              <p className="text-sm font-extrabold text-slate-900">
+                La IA está moldeando tu página web...
+              </p>
+              <span className="text-xs text-slate-600 mt-1">
+                Eligiendo colores, distribución, textos y secciones a tu medida
+              </span>
+            </div>
+          )}
+
+          {/* Browser Viewport Canvas */}
+          <div className="min-h-[500px] max-h-[660px] overflow-y-auto flex flex-col justify-between bg-white">
+            {renderSiteBody(activeBranchState, { interactiveEdit: isEditInteractive })}
           </div>
         </div>
       )}
@@ -1230,21 +1677,19 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
       <div className="pt-3 mt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
         {activeBranchState.hiddenSections.length > 0 ? (
           <div className="flex items-center gap-2 text-amber-800 font-semibold">
-            <span>Bloques ocultos: {activeBranchState.hiddenSections.length}</span>
+            <span>Secciones ocultas: {activeBranchState.hiddenSections.length}</span>
             <button
               type="button"
-              onClick={() => onDirectUpdate({ hiddenSections: [] }, 'catalogSection')}
+              onClick={() => onDirectUpdate({ hiddenSections: [] })}
               className="underline text-violet-700 font-bold cursor-pointer"
             >
-              Mostrar todos
+              Mostrar todas
             </button>
           </div>
         ) : (
           <span className="flex items-center gap-1.5">
             <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            {activeBranch === 'alternativa'
-              ? 'Rama Alternativa aislada · tu Principal sigue intacta'
-              : 'Cambios guardados automáticamente'}
+            {activeBranchState.lastMoldedSummary || 'Guardado automático en tu navegador'}
           </span>
         )}
         <span className="font-semibold text-slate-600">
@@ -1254,9 +1699,7 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
 
       <OrderWhatsAppModal
         item={orderModalItem}
-        businessName={activeBranchState.businessName}
-        whatsappNumber={activeBranchState.whatsappNumber}
-        businessType={businessType}
+        branch={activeBranchState}
         onClose={() => setOrderModalItem(null)}
       />
     </div>

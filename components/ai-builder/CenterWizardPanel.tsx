@@ -4,40 +4,45 @@ import React, { useEffect, useRef, useState } from 'react'
 import {
   ActiveBranch,
   BranchSiteState,
-  BusinessType,
+  CardRadius,
+  CardStyle,
   CatalogItem,
-  PersonalityTone,
+  CatalogLayout,
+  FontStyle,
+  HeroLayout,
   PreviewMode,
   SectionKey,
   SelectedElementKey,
-  StepNumber,
-  StyleTheme
+  StepNumber
 } from './types'
 import {
-  ACCENT_SWATCHES,
-  PERSONALITY_OPTIONS,
-  QUICK_NICHE_CHIPS,
-  RUBRO_TEMPLATES,
-  STYLE_THEME_PRESETS
+  CURATED_COLORS,
+  DEFAULT_PAYMENT_OPTIONS,
+  GALLERY_ICONS,
+  INSPIRATION_CHIPS,
+  PERSONALITY_VIBES
 } from './rubroConfig'
 import { CatalogIllustration } from './CatalogIllustration'
 import { PriceCalculator } from './PriceCalculator'
 import {
   computeDynamicAudit,
   formatPEN,
-  formatWhatsAppDisplay,
   resizeImageFileToDataUrl,
   sanitizeWhatsappDigits
 } from './utils'
 import {
   GeminiNotConfiguredError,
   analyzeProductImageWithAI,
+  compareBranchesWithAI,
   completeMissingAuditWithAI,
   generateAlternativeBranchWithAI,
   generateElementSuggestionsWithAI,
-  generateInitialSiteWithAI,
   generateWhatsAppLaunchMessageWithAI,
+  improveAllCatalogItemsWithAI,
   improveProductWithAI,
+  moldElementOrStyleWithAI,
+  moldInitialSiteWithAI,
+  suggestBusinessNamesWithAI,
   suggestMoreCatalogItemsWithAI
 } from '@/lib/geminiService'
 import {
@@ -46,15 +51,9 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
-  Briefcase,
   Camera,
-  Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Copy,
-  Eye,
-  EyeOff,
   GitBranch,
   Globe,
   ImagePlus,
@@ -68,19 +67,16 @@ import {
   Printer,
   Redo2,
   ShieldCheck,
-  ShoppingBag,
   Sparkles,
   Star,
   Trash2,
   Undo2,
   Upload,
-  UtensilsCrossed,
   Wand2
 } from 'lucide-react'
 
 interface CenterWizardPanelProps {
   currentStep: StepNumber
-  businessType: BusinessType | null
   activeBranch: ActiveBranch
   hasAlternativeBranch: boolean
   activeBranchState: BranchSiteState
@@ -99,20 +95,19 @@ interface CenterWizardPanelProps {
   redoCount: number
   hasAIKey: boolean
   onOpenKeyModal: () => void
-  onSelectBusinessType: (type: BusinessType) => void
   onUpdateBaseFields: (updates: Partial<BranchSiteState>) => void
-  onApplyAIGeneratedSite: (updates: Partial<BranchSiteState>, items?: CatalogItem[]) => void
-  onSelectStyleTheme: (theme: StyleTheme) => void
+  onReplaceActiveBranch: (nextBranch: BranchSiteState, pulseTarget?: SelectedElementKey) => void
   onAddCatalogItem: (prefill?: Partial<CatalogItem>) => void
   onUpdateCatalogItem: (index: number, updates: Partial<CatalogItem>, recordUndo?: boolean) => void
   onDeleteCatalogItem: (index: number) => void
   onMoveCatalogItem: (index: number, direction: 'up' | 'down') => void
   onUpdateBranchDirect: (updates: Partial<BranchSiteState>, recordUndo?: boolean) => void
+  onUpdateDesignDirect: (updates: Partial<BranchSiteState['design']>, recordUndo?: boolean) => void
   onSelectElement: (el: SelectedElementKey | null) => void
   onTogglePreviewMode: (mode: PreviewMode) => void
   onUndo: () => void
   onRedo: () => void
-  onOpenAlternativeBranchWithAI: (customBranch?: Partial<BranchSiteState>, reason?: string) => void
+  onOpenAlternativeBranch: (customBranch?: BranchSiteState, reason?: string) => void
   onSwitchBranch: (branch: ActiveBranch) => void
   onPromoteAlternativeToPrincipal: () => void
   onSetCompareLayout: (layout: 'split' | 'single') => void
@@ -123,11 +118,11 @@ interface CenterWizardPanelProps {
   onOpenPrintModal: () => void
   onGoToStep: (step: StepNumber) => void
   onShowToast: (msg: string) => void
+  onSetAIBuilding: (busy: boolean) => void
 }
 
 export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
   currentStep,
-  businessType,
   activeBranch,
   hasAlternativeBranch,
   activeBranchState,
@@ -145,20 +140,18 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
   redoCount,
   hasAIKey,
   onOpenKeyModal,
-  onSelectBusinessType,
   onUpdateBaseFields,
-  onApplyAIGeneratedSite,
-  onSelectStyleTheme,
+  onReplaceActiveBranch,
   onAddCatalogItem,
   onUpdateCatalogItem,
   onDeleteCatalogItem,
   onMoveCatalogItem,
   onUpdateBranchDirect,
+  onUpdateDesignDirect,
   onSelectElement,
-  onTogglePreviewMode,
   onUndo,
   onRedo,
-  onOpenAlternativeBranchWithAI,
+  onOpenAlternativeBranch,
   onSwitchBranch,
   onPromoteAlternativeToPrincipal,
   onSetCompareLayout,
@@ -168,55 +161,77 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
   onCopyCatalogWhatsApp,
   onOpenPrintModal,
   onGoToStep,
-  onShowToast
+  onShowToast,
+  onSetAIBuilding
 }) => {
   const [activeItemIndex, setActiveItemIndex] = useState(0)
   const [showWholesaleFields, setShowWholesaleFields] = useState(false)
   const [showGalleryPicker, setShowGalleryPicker] = useState(false)
-  const [showAdvancedBlocks, setShowAdvancedBlocks] = useState(false)
   const [copiedBroadcast, setCopiedBroadcast] = useState(false)
-  const [customCategoryInput, setCustomCategoryInput] = useState('')
+  const [newCategoryName, setNewCategoryName] = useState('')
 
   // AI loading & result states
   const [aiBusyLabel, setAiBusyLabel] = useState<string | null>(null)
   const [aiError, setAiError] = useState<string | null>(null)
+  const [nameSuggestions, setNameSuggestions] = useState<string[]>([])
   const [elementAISuggestions, setElementAISuggestions] = useState<string[]>([])
   const [catalogAISuggestions, setCatalogAISuggestions] = useState<
-    { name: string; price: number; description: string; category: string; imageKey: string }[]
+    { name: string; price: number; description: string; category: string; emoji: string }[]
   >([])
   const [branchAIReason, setBranchAIReason] = useState<string | null>(null)
+  const [compareVerdict, setCompareVerdict] = useState<{
+    recommended: 'principal' | 'alternativa'
+    headline: string
+    reason: string
+  } | null>(null)
   const [aiLaunchMessage, setAiLaunchMessage] = useState<string | null>(null)
 
-  // Local text draft for debounced Undo in Direct Manipulation
   const [directDraft, setDirectDraft] = useState<string>('')
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const logoInputRef = useRef<HTMLInputElement | null>(null)
+  const heroPhotoInputRef = useRef<HTMLInputElement | null>(null)
+  const storyPhotoInputRef = useRef<HTMLInputElement | null>(null)
 
-  const resolvedType: BusinessType = businessType || 'restaurante'
-  const tpl = RUBRO_TEMPLATES[resolvedType]
   const items = activeBranchState.items
   const safeIndex = Math.min(activeItemIndex, Math.max(0, items.length - 1))
   const currentItem = items[safeIndex]
 
-  // Keep directDraft synced with whichever preview element is selected
+  // Keep activeItemIndex synced when clicking an item or adding one
+  useEffect(() => {
+    if (selectedElement && selectedElement.startsWith('item:')) {
+      const id = selectedElement.replace('item:', '')
+      const idx = items.findIndex((i) => i.id === id)
+      if (idx >= 0) setActiveItemIndex(idx)
+    }
+  }, [selectedElement, items])
+
   useEffect(() => {
     setElementAISuggestions([])
     if (selectedElement === 'brand') {
       setDirectDraft(activeBranchState.businessName)
+    } else if (selectedElement === 'promoBanner') {
+      setDirectDraft(activeBranchState.promoText)
+    } else if (selectedElement === 'heroBadge') {
+      setDirectDraft(activeBranchState.heroBadge)
     } else if (selectedElement === 'heroTitle') {
       setDirectDraft(activeBranchState.heroTitle)
     } else if (selectedElement === 'heroSubtitle') {
       setDirectDraft(activeBranchState.heroSubtitle)
     } else if (selectedElement === 'ctaButton') {
       setDirectDraft(activeBranchState.buttonText)
+    } else if (selectedElement === 'catalogSection') {
+      setDirectDraft(activeBranchState.catalogTitle)
     }
   }, [
     selectedElement,
     activeBranchState.businessName,
+    activeBranchState.promoText,
+    activeBranchState.heroBadge,
     activeBranchState.heroTitle,
     activeBranchState.heroSubtitle,
-    activeBranchState.buttonText
+    activeBranchState.buttonText,
+    activeBranchState.catalogTitle
   ])
 
   const selectedCatalogItemIndex =
@@ -226,88 +241,86 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
   const selectedCatalogItem =
     selectedCatalogItemIndex >= 0 ? items[selectedCatalogItemIndex] : null
 
-  const runAIAction = async (label: string, task: () => Promise<void>) => {
+  const runAIAction = async (
+    label: string,
+    task: () => Promise<void>,
+    showCanvasOverlay = false
+  ) => {
     setAiError(null)
     setAiBusyLabel(label)
+    if (showCanvasOverlay) onSetAIBuilding(true)
     try {
       await task()
     } catch (err) {
       if (err instanceof GeminiNotConfiguredError) {
         onOpenKeyModal()
       } else {
-        const msg = err instanceof Error ? err.message : 'Ocurrió un problema con la IA.'
-        setAiError(msg)
+        setAiError(err instanceof Error ? err.message : 'Ocurrió un problema con la IA.')
       }
     } finally {
       setAiBusyLabel(null)
+      if (showCanvasOverlay) onSetAIBuilding(false)
     }
   }
 
-  // --- REAL GEMINI ACTIONS (ALL ZERO-PROMPT) ---
+  // --- REAL GEMINI ACTIONS WITH TOOL CALLING ---
 
-  const handleBuildInitialSiteWithAI = () => {
-    const type: BusinessType = businessType || 'restaurante'
-    if (!businessType) onSelectBusinessType(type)
+  const handleMoldInitialSite = () => {
+    runAIAction(
+      'Moldeando paleta, diseño y estructura con herramientas de IA...',
+      async () => {
+        const res = await moldInitialSiteWithAI(activeBranchState)
+        onReplaceActiveBranch(res.branch, 'heroTitle')
+        onShowToast('✨ Página moldeada con IA · Ahora agrega tus productos')
+        onGoToStep(2)
+      },
+      true
+    )
+  }
 
-    runAIAction('Diseñando tu portada y catálogo personalizado...', async () => {
-      const payload = await generateInitialSiteWithAI({
-        businessType: type,
-        businessName: activeBranchState.businessName,
+  const handleSuggestNames = () => {
+    runAIAction('Pensando nombres memorables para tu negocio...', async () => {
+      const names = await suggestBusinessNamesWithAI({
         businessConcept: activeBranchState.businessConcept,
-        personalityTone: activeBranchState.personalityTone
+        personalityMood: activeBranchState.personalityMood
       })
-
-      const themePreset = STYLE_THEME_PRESETS[payload.recommendedTheme] || STYLE_THEME_PRESETS.moderno
-      const validGallery = RUBRO_TEMPLATES[type].galleryOptions.map((g) =>
-        g.image.replace('illustration:', '')
-      )
-
-      const generatedItems: CatalogItem[] = (payload.items || []).map((it, idx) => {
-        const safeKey = validGallery.includes(it.imageKey)
-          ? it.imageKey
-          : validGallery[idx % validGallery.length] || 'lomo-saltado'
-        return {
-          id: `ai-item-${Date.now().toString(36)}-${idx}`,
-          name: it.name,
-          price: Math.max(1, Number(it.price) || 25),
-          wholesalePrice: type === 'tienda' ? Math.max(1, Math.round((Number(it.price) || 25) * 0.82)) : null,
-          wholesaleLabel: type === 'tienda' ? 'x 6+ und' : '',
-          description: it.description,
-          image: `illustration:${safeKey}`,
-          category: it.category || RUBRO_TEMPLATES[type].defaultCategories[0],
-          isFeatured: Boolean(it.isFeatured),
-          badge: it.isFeatured ? RUBRO_TEMPLATES[type].terms.featuredBadge : undefined
-        }
-      })
-
-      onApplyAIGeneratedSite(
-        {
-          styleTheme: payload.recommendedTheme || activeBranchState.styleTheme,
-          accentColor: themePreset.accentColor,
-          buttonBgColor: themePreset.buttonBgColor,
-          brandColor: themePreset.brandColor,
-          titleColor: themePreset.titleColor,
-          fontFamily: themePreset.fontFamily,
-          heroTitle: payload.heroTitle || activeBranchState.heroTitle,
-          slogan: payload.slogan || activeBranchState.slogan,
-          heroSubtitle: payload.slogan || activeBranchState.heroSubtitle,
-          buttonText: payload.buttonText || activeBranchState.buttonText
-        },
-        generatedItems.length > 0 ? generatedItems : undefined
-      )
-      onShowToast('✨ Web generada con Gemini IA en tiempo real')
-      onGoToStep(2)
+      setNameSuggestions(names)
     })
+  }
+
+  const handleMoldElementOrPage = (
+    target: SelectedElementKey | 'wholePage',
+    intent: string
+  ) => {
+    runAIAction(
+      `Aplicando herramientas de IA: "${intent}"...`,
+      async () => {
+        const res = await moldElementOrStyleWithAI({
+          branch: activeBranchState,
+          element: target,
+          intent
+        })
+        onReplaceActiveBranch(
+          res.branch,
+          target === 'wholePage' ? 'heroTitle' : target
+        )
+        onShowToast(
+          res.appliedLabels.length > 0
+            ? `✨ IA actualizó: ${res.appliedLabels.join(', ')}`
+            : '✨ Diseño actualizado con IA'
+        )
+      },
+      target === 'wholePage'
+    )
   }
 
   const handleGenerateElementSuggestions = (intent: string) => {
     if (!selectedElement) return
-    runAIAction(`Creando opciones con tono "${intent}"...`, async () => {
+    runAIAction(`Generando 3 opciones con tono "${intent}"...`, async () => {
       const options = await generateElementSuggestionsWithAI({
         element: selectedElement,
         intent,
-        branch: activeBranchState,
-        businessType: resolvedType
+        branch: activeBranchState
       })
       setElementAISuggestions(options)
     })
@@ -318,8 +331,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
       const improved = await improveProductWithAI({
         item,
         intent,
-        branch: activeBranchState,
-        businessType: resolvedType
+        branch: activeBranchState
       })
       onUpdateCatalogItem(
         index,
@@ -330,18 +342,35 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
         },
         true
       )
-      onShowToast('✨ Producto mejorado con IA')
+      onShowToast('✨ Ítem mejorado con IA')
+    })
+  }
+
+  const handleImproveAllItemsWithAI = () => {
+    runAIAction('Puliendo descripciones de todo tu catálogo...', async () => {
+      const updates = await improveAllCatalogItemsWithAI(activeBranchState)
+      if (updates.length > 0) {
+        const nextItems = activeBranchState.items.map((it) => {
+          const found = updates.find((u) => u.id === it.id)
+          return found ? { ...it, description: found.description } : it
+        })
+        onUpdateBranchDirect({ items: nextItems }, true)
+        onShowToast('✨ Todo tu catálogo fue mejorado con IA')
+      }
     })
   }
 
   const handleAnalyzePhotoWithAI = (index: number, imageDataUrl: string) => {
     if (!imageDataUrl.startsWith('data:image/')) return
-    runAIAction('Analizando tu foto con IA...', async () => {
+    runAIAction('Observando tu foto con IA para redactar los datos...', async () => {
       const detected = await analyzeProductImageWithAI({
         imageDataUrl,
-        branch: activeBranchState,
-        businessType: resolvedType
+        branch: activeBranchState
       })
+      const nextCats = activeBranchState.categories.includes(detected.category)
+        ? activeBranchState.categories
+        : [...activeBranchState.categories, detected.category]
+      onUpdateBranchDirect({ categories: nextCats }, false)
       onUpdateCatalogItem(
         index,
         {
@@ -352,53 +381,47 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
         },
         true
       )
-      onShowToast('📸 ¡Foto analizada! Nombre, precio y descripción listos')
+      onShowToast('📸 ¡Foto analizada! Nombre, precio y descripción completados')
     })
   }
 
   const handleSuggestMoreItems = () => {
-    runAIAction('Buscando ideas que combinen con tu catálogo...', async () => {
-      const ideas = await suggestMoreCatalogItemsWithAI({
-        branch: activeBranchState,
-        businessType: resolvedType
-      })
+    runAIAction('Buscando ideas opcionales para inspirarte...', async () => {
+      const ideas = await suggestMoreCatalogItemsWithAI(activeBranchState)
       setCatalogAISuggestions(ideas)
     })
   }
 
-  const handleCreateAlternativeWithAI = (direction: 'elegante' | 'promocional' | 'cercano') => {
-    runAIAction('Creando versión alternativa en el Árbol de Versiones...', async () => {
-      const alt = await generateAlternativeBranchWithAI({
+  const handleCreateAlternativeWithAI = (direction: string) => {
+    runAIAction(
+      'Creando Rama Alternativa con las herramientas de diseño IA...',
+      async () => {
+        const alt = await generateAlternativeBranchWithAI({
+          principalBranch,
+          direction
+        })
+        setBranchAIReason(alt.reason)
+        setCompareVerdict(null)
+        onOpenAlternativeBranch(alt.branch, alt.reason)
+      },
+      true
+    )
+  }
+
+  const handleCompareBranchesWithAI = () => {
+    if (!alternativeBranch) return
+    runAIAction('Analizando ambas versiones con Gemini IA...', async () => {
+      const verdict = await compareBranchesWithAI({
         principalBranch,
-        direction,
-        businessType: resolvedType
+        alternativeBranch
       })
-      const preset = STYLE_THEME_PRESETS[alt.styleTheme] || STYLE_THEME_PRESETS.rustico
-      setBranchAIReason(alt.reason)
-      onOpenAlternativeBranchWithAI(
-        {
-          styleTheme: alt.styleTheme,
-          accentColor: preset.accentColor,
-          buttonBgColor: preset.buttonBgColor,
-          brandColor: preset.brandColor,
-          titleColor: preset.titleColor,
-          fontFamily: preset.fontFamily,
-          heroTitle: alt.heroTitle,
-          heroSubtitle: alt.heroSubtitle,
-          slogan: alt.heroSubtitle,
-          buttonText: alt.buttonText
-        },
-        alt.reason
-      )
+      setCompareVerdict(verdict)
     })
   }
 
   const handleAutoCompleteAudit = () => {
     runAIAction('Completando textos faltantes con IA...', async () => {
-      const fixed = await completeMissingAuditWithAI({
-        branch: activeBranchState,
-        businessType: resolvedType
-      })
+      const fixed = await completeMissingAuditWithAI(activeBranchState)
       const updatedItems = activeBranchState.items.map((item) => {
         const found = fixed.itemDescriptions?.find((d) => d.id === item.id)
         return found && !item.description.trim()
@@ -407,9 +430,8 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
       })
       onUpdateBranchDirect(
         {
-          slogan: activeBranchState.slogan.trim() || fixed.slogan || tpl.defaultSlogan,
           heroSubtitle:
-            activeBranchState.heroSubtitle.trim() || fixed.slogan || tpl.defaultSlogan,
+            activeBranchState.heroSubtitle.trim() || fixed.heroSubtitle || '',
           items: updatedItems
         },
         true
@@ -422,24 +444,20 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
     runAIAction('Redactando mensaje de lanzamiento...', async () => {
       const msg = await generateWhatsAppLaunchMessageWithAI({
         branch: activeBranchState,
-        businessType: resolvedType,
         fullDomain
       })
       setAiLaunchMessage(msg)
     })
   }
 
-  const handleLocalFileChange = async (
-    e: React.ChangeEvent<HTMLInputElement>,
-    autoAnalyze: boolean
-  ) => {
+  const handleLocalFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file || !currentItem) return
     try {
       const dataUrl = await resizeImageFileToDataUrl(file, 640, 0.78)
       onUpdateCatalogItem(safeIndex, { image: dataUrl }, true)
       setShowGalleryPicker(false)
-      if (autoAnalyze && hasAIKey) {
+      if (hasAIKey) {
         handleAnalyzePhotoWithAI(safeIndex, dataUrl)
       }
     } catch (err) {
@@ -449,17 +467,45 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
     }
   }
 
-  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleSingleImageUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    field: 'logoDataUrl' | 'heroImageDataUrl' | 'storyImageDataUrl'
+  ) => {
     const file = e.target.files?.[0]
     if (!file) return
     try {
-      const dataUrl = await resizeImageFileToDataUrl(file, 280, 0.82)
-      onUpdateBranchDirect({ logoDataUrl: dataUrl }, true)
-      onShowToast('✓ Logo actualizado')
+      const dataUrl = await resizeImageFileToDataUrl(file, field === 'logoDataUrl' ? 280 : 720, 0.8)
+      onUpdateBranchDirect({ [field]: dataUrl }, true)
+      onShowToast('✓ Imagen actualizada en vivo')
     } catch (err) {
-      console.error('Logo upload error:', err)
+      console.error('Image upload error:', err)
     } finally {
-      if (logoInputRef.current) logoInputRef.current.value = ''
+      e.target.value = ''
+    }
+  }
+
+  const commitDirectDraft = () => {
+    if (!selectedElement) return
+    if (selectedElement === 'brand' && directDraft !== activeBranchState.businessName) {
+      onUpdateBranchDirect({ businessName: directDraft }, true)
+    } else if (selectedElement === 'promoBanner' && directDraft !== activeBranchState.promoText) {
+      onUpdateBranchDirect({ promoText: directDraft }, true)
+    } else if (selectedElement === 'heroBadge' && directDraft !== activeBranchState.heroBadge) {
+      onUpdateBranchDirect({ heroBadge: directDraft }, true)
+    } else if (selectedElement === 'heroTitle' && directDraft !== activeBranchState.heroTitle) {
+      onUpdateBranchDirect({ heroTitle: directDraft }, true)
+    } else if (
+      selectedElement === 'heroSubtitle' &&
+      directDraft !== activeBranchState.heroSubtitle
+    ) {
+      onUpdateBranchDirect({ heroSubtitle: directDraft }, true)
+    } else if (selectedElement === 'ctaButton' && directDraft !== activeBranchState.buttonText) {
+      onUpdateBranchDirect({ buttonText: directDraft }, true)
+    } else if (
+      selectedElement === 'catalogSection' &&
+      directDraft !== activeBranchState.catalogTitle
+    ) {
+      onUpdateBranchDirect({ catalogTitle: directDraft }, true)
     }
   }
 
@@ -482,38 +528,12 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
     onUpdateBranchDirect({ sectionOrder: order }, true)
   }
 
-  const sectionLabels: Record<SectionKey, string> = {
-    hero: 'Portada principal (Título y Botón)',
-    catalog: `${tpl.terms.catalogTitle}`,
-    contact: 'Bloque de WhatsApp y Horario'
-  }
-
-  const auditChecks = computeDynamicAudit(activeBranchState, businessType)
+  const auditChecks = computeDynamicAudit(activeBranchState)
   const hasAutoFixableAudit = auditChecks.some((c) => !c.ok && c.canAutoFixWithAI)
   const slugBase = customSlug || 'mi-negocio'
   const domainPe = `${slugBase}.pe`
   const domainFree = `${slugBase}.mak-it.app`
-
-  // Prevent illegible dark-on-dark accent swatches when Urbano theme is active
-  const availableSwatches = ACCENT_SWATCHES.filter((sw) =>
-    activeBranchState.styleTheme === 'urbano' ? sw.id !== 'carbon' : true
-  )
-
-  const commitDirectDraft = () => {
-    if (!selectedElement) return
-    if (selectedElement === 'brand' && directDraft !== activeBranchState.businessName) {
-      onUpdateBranchDirect({ businessName: directDraft }, true)
-    } else if (selectedElement === 'heroTitle' && directDraft !== activeBranchState.heroTitle) {
-      onUpdateBranchDirect({ heroTitle: directDraft }, true)
-    } else if (
-      selectedElement === 'heroSubtitle' &&
-      directDraft !== activeBranchState.heroSubtitle
-    ) {
-      onUpdateBranchDirect({ heroSubtitle: directDraft, slogan: directDraft }, true)
-    } else if (selectedElement === 'ctaButton' && directDraft !== activeBranchState.buttonText) {
-      onUpdateBranchDirect({ buttonText: directDraft }, true)
-    }
-  }
+  const d = activeBranchState.design
 
   return (
     <div
@@ -521,7 +541,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
       className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-xs flex flex-col justify-between h-full"
     >
       <div className="space-y-5">
-        {/* COMPANION HEADER: AI Status + Undo/Redo */}
+        {/* COMPANION HEADER */}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-violet-600 to-indigo-600 text-white flex items-center justify-center shadow-xs">
@@ -529,7 +549,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-xs font-extrabold text-slate-900">Asistente Makit IA</span>
+                <span className="text-xs font-extrabold text-slate-900">Guía Creativa IA</span>
                 <button
                   type="button"
                   onClick={onOpenKeyModal}
@@ -540,11 +560,11 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                   }`}
                 >
                   <KeyRound className="w-3 h-3" />
-                  {hasAIKey ? 'Gemini Activo' : 'Conectar IA'}
+                  {hasAIKey ? 'Gemini Activo' : 'Conectar Gemini'}
                 </button>
               </div>
               <p className="text-[11px] text-slate-500">
-                Elige opciones o toca tu web a la derecha · cero prompts necesarios
+                La IA moldea el diseño por ti mientras tú armas y tocas tu web en vivo
               </p>
             </div>
           </div>
@@ -574,7 +594,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
           </div>
         </div>
 
-        {/* AI Busy / Error Feedback Banner */}
+        {/* AI Busy / Error Feedback */}
         {aiBusyLabel && (
           <div className="p-3 rounded-xl bg-violet-50 border border-violet-200 text-violet-900 text-xs font-bold flex items-center gap-2.5 animate-fadeIn">
             <Loader2 className="w-4 h-4 animate-spin text-violet-600 shrink-0" />
@@ -596,145 +616,80 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
         )}
 
         {/* ============================================================
-            STAGE 1: DESCUBRIR TU NEGOCIO (ACOMPAÑAMIENTO GUIADO)
+            STAGE 1: IDEA E IDENTIDAD (SIN RUBROS FIJOS NI MENÚ PRECANSADO)
            ============================================================ */}
         {currentStep === 1 && (
           <div className="space-y-4 animate-fadeIn">
-            {/* Conversational Greeting Bubble */}
-            <div className="p-4 rounded-2xl bg-gradient-to-br from-violet-50/90 to-indigo-50/60 border border-violet-200/80 space-y-1">
+            <div className="p-4 rounded-2xl bg-gradient-to-br from-violet-50/90 to-indigo-50/60 border border-violet-200/80 space-y-1.5">
               <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
-                ¡Hola! Armemos la web de tu negocio juntos
+                ¡Hola! Cuéntame sobre tu negocio
               </h1>
               <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                No necesitas saber de diseño ni escribir instrucciones raras. Responde estas 3 preguntas rápidas y yo preparo tu primera versión en vivo.
+                No hay plantillas cerradas ni listas prearmadas: dime qué ofreces y la IA moldeará colores, estructura y textos a tu medida. Luego tú agregas tus propios {activeBranchState.itemPlural}.
               </p>
             </div>
 
-            {/* Question 1: Business Type + Plain-language concept */}
-            <div className="space-y-2.5">
-              <div className="flex items-center gap-2">
-                <span className="w-5 h-5 rounded-full bg-violet-600 text-white text-[11px] font-extrabold flex items-center justify-center shrink-0">
-                  1
-                </span>
-                <span className="text-sm font-extrabold text-slate-900">
-                  ¿Qué tipo de negocio tienes?
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => onSelectBusinessType('restaurante')}
-                  className={`flex flex-col items-start text-left p-3.5 rounded-2xl border-2 transition-all cursor-pointer ${
-                    businessType === 'restaurante'
-                      ? 'border-amber-500 bg-amber-50/80 shadow-sm ring-2 ring-amber-200'
-                      : 'border-slate-200 hover:border-slate-300 bg-white'
-                  }`}
-                >
-                  <div className="w-9 h-9 rounded-xl bg-amber-100 flex items-center justify-center text-amber-700 mb-2">
-                    <UtensilsCrossed className="w-4 h-4" />
-                  </div>
-                  <h3 className="text-xs sm:text-sm font-bold text-slate-900">Comida / Restaurante</h3>
-                  <p className="text-xs text-slate-500 mt-0.5 leading-snug">
-                    Carta, menú del día o postres.
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onSelectBusinessType('tienda')}
-                  className={`flex flex-col items-start text-left p-3.5 rounded-2xl border-2 transition-all cursor-pointer ${
-                    businessType === 'tienda'
-                      ? 'border-violet-600 bg-violet-50/70 shadow-sm ring-2 ring-violet-200'
-                      : 'border-slate-200 hover:border-slate-300 bg-white'
-                  }`}
-                >
-                  <div className="w-9 h-9 rounded-xl bg-violet-100 flex items-center justify-center text-violet-700 mb-2">
-                    <ShoppingBag className="w-4 h-4" />
-                  </div>
-                  <h3 className="text-xs sm:text-sm font-bold text-slate-900">Tienda / Productos</h3>
-                  <p className="text-xs text-slate-500 mt-0.5 leading-snug">
-                    Ropa, bodega, artesanías o regalos.
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onSelectBusinessType('servicios')}
-                  className={`flex flex-col items-start text-left p-3.5 rounded-2xl border-2 transition-all cursor-pointer ${
-                    businessType === 'servicios'
-                      ? 'border-blue-600 bg-blue-50/70 shadow-sm ring-2 ring-blue-200'
-                      : 'border-slate-200 hover:border-slate-300 bg-white'
-                  }`}
-                >
-                  <div className="w-9 h-9 rounded-xl bg-blue-100 flex items-center justify-center text-blue-700 mb-2">
-                    <Briefcase className="w-4 h-4" />
-                  </div>
-                  <h3 className="text-xs sm:text-sm font-bold text-slate-900">Servicios / Oficio</h3>
-                  <p className="text-xs text-slate-500 mt-0.5 leading-snug">
-                    Taller, estética, clases o asesoría.
-                  </p>
-                </button>
-              </div>
-
-              {/* Guided niche chips + free friendly phrase */}
-              {businessType && (
-                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-2.5 animate-fadeIn">
-                  <span className="block text-xs font-bold text-slate-700">
-                    ¿Cuál se parece más a lo que haces? (toca uno o descríbelo breve)
-                  </span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {QUICK_NICHE_CHIPS[businessType].map((chip) => {
-                      const isSel = activeBranchState.businessConcept === chip
-                      return (
-                        <button
-                          key={chip}
-                          type="button"
-                          onClick={() => onUpdateBaseFields({ businessConcept: chip })}
-                          className={`px-3 py-1 rounded-full text-xs font-bold border transition cursor-pointer ${
-                            isSel
-                              ? 'bg-violet-600 text-white border-violet-700 shadow-2xs'
-                              : 'bg-white text-slate-700 border-slate-200 hover:border-violet-300'
-                          }`}
-                        >
-                          {chip}
-                        </button>
-                      )
-                    })}
-                  </div>
-                  <input
-                    type="text"
-                    value={activeBranchState.businessConcept}
-                    onChange={(e) => onUpdateBaseFields({ businessConcept: e.target.value })}
-                    placeholder="O cuéntame con tus palabras: Ej. Vendo tortas personalizadas y bocaditos..."
-                    className="w-full px-3.5 py-2 text-xs sm:text-sm font-medium bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-500"
-                  />
+            {!hasAIKey && (
+              <div className="p-3.5 rounded-2xl border border-amber-300 bg-amber-50/80 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="text-xs text-amber-950">
+                  <strong>Paso previo rápido:</strong> conecta tu clave de Gemini para que la IA pueda moldear tu web desde aquí.
                 </div>
-              )}
-            </div>
-
-            {/* Question 2: Personality / Feel */}
-            <div className="space-y-2.5">
-              <div className="flex items-center gap-2">
-                <span className="w-5 h-5 rounded-full bg-violet-600 text-white text-[11px] font-extrabold flex items-center justify-center shrink-0">
-                  2
-                </span>
-                <span className="text-sm font-extrabold text-slate-900">
-                  ¿Cómo quieres que te sientan tus clientes?
-                </span>
+                <button
+                  type="button"
+                  onClick={onOpenKeyModal}
+                  className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-xs font-extrabold cursor-pointer shrink-0"
+                >
+                  Conectar Gemini ahora
+                </button>
               </div>
+            )}
 
-              <div className="grid grid-cols-2 gap-2">
-                {PERSONALITY_OPTIONS.map((opt) => {
-                  const isSel = activeBranchState.personalityTone === opt.id
+            {/* Open Question 1: What do you offer? */}
+            <div className="space-y-2.5">
+              <label className="block text-sm font-extrabold text-slate-900">
+                1. ¿Qué vas a vender o qué servicio ofreces?
+              </label>
+              <input
+                type="text"
+                value={activeBranchState.businessConcept}
+                onChange={(e) => onUpdateBaseFields({ businessConcept: e.target.value })}
+                placeholder="Ej: Tortas artesanales, Barbería moderna, Ropa deportiva, Consultorio..."
+                className="w-full px-3.5 py-2.5 text-xs sm:text-sm font-semibold bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-500"
+              />
+              <div className="flex flex-wrap gap-1.5">
+                {INSPIRATION_CHIPS.map((idea) => {
+                  const active = activeBranchState.businessConcept === idea
                   return (
                     <button
-                      key={opt.id}
+                      key={idea}
                       type="button"
-                      onClick={() => {
-                        onUpdateBaseFields({ personalityTone: opt.id })
-                        onSelectStyleTheme(opt.recommendedTheme)
-                      }}
+                      onClick={() => onUpdateBaseFields({ businessConcept: idea })}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition cursor-pointer ${
+                        active
+                          ? 'bg-violet-600 text-white border-violet-700'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-violet-300 hover:text-slate-900'
+                      }`}
+                    >
+                      {idea}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* Open Question 2: Vibe / Personality */}
+            <div className="space-y-2">
+              <span className="block text-sm font-extrabold text-slate-900">
+                2. ¿Qué sensación quieres transmitir?
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                {PERSONALITY_VIBES.map((vibe) => {
+                  const isSel = activeBranchState.personalityMood === vibe.id
+                  return (
+                    <button
+                      key={vibe.id}
+                      type="button"
+                      onClick={() => onUpdateBaseFields({ personalityMood: vibe.id })}
                       className={`p-3 rounded-2xl border-2 text-left transition cursor-pointer ${
                         isSel
                           ? 'border-violet-600 bg-violet-50/70 shadow-2xs'
@@ -742,139 +697,151 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                       }`}
                     >
                       <div className="flex items-center gap-1.5 text-xs sm:text-sm font-extrabold text-slate-900">
-                        <span>{opt.emoji}</span>
-                        <span>{opt.label}</span>
+                        <span>{vibe.emoji}</span>
+                        <span>{vibe.label}</span>
                       </div>
-                      <p className="text-xs text-slate-500 mt-0.5 leading-snug">{opt.hint}</p>
+                      <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">{vibe.hint}</p>
                     </button>
                   )
                 })}
               </div>
             </div>
 
-            {/* Question 3: Name, WhatsApp & Optional Logo */}
-            <div className="space-y-2.5">
-              <div className="flex items-center gap-2">
-                <span className="w-5 h-5 rounded-full bg-violet-600 text-white text-[11px] font-extrabold flex items-center justify-center shrink-0">
-                  3
-                </span>
-                <span className="text-sm font-extrabold text-slate-900">
-                  ¿Cómo se llama tu negocio y a qué WhatsApp te escriben?
-                </span>
-              </div>
-
-              <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
+            {/* Open Question 3: Name, AI Name Ideas, WhatsApp, Hours & Logo */}
+            <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-bold text-slate-700">
                       Nombre de tu negocio
                     </label>
-                    <input
-                      type="text"
-                      value={activeBranchState.businessName}
-                      onChange={(e) => onUpdateBaseFields({ businessName: e.target.value })}
-                      placeholder={tpl.terms.namePlaceholder}
-                      className="w-full px-3 py-2 text-xs sm:text-sm font-semibold bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-500"
-                    />
+                    <button
+                      type="button"
+                      disabled={Boolean(aiBusyLabel)}
+                      onClick={handleSuggestNames}
+                      className="text-[11px] font-bold text-violet-700 hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <Sparkles className="w-3 h-3" /> Sugerir ideas
+                    </button>
                   </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      WhatsApp para pedidos
-                    </label>
-                    <div className="flex items-center rounded-xl border border-slate-300 bg-white overflow-hidden focus-within:ring-2 focus-within:ring-violet-500">
-                      <span className="px-2.5 py-2 bg-emerald-50 text-emerald-800 font-extrabold text-xs border-r border-slate-200 select-none">
-                        🇵🇪 +51
-                      </span>
-                      <input
-                        type="tel"
-                        inputMode="numeric"
-                        maxLength={11}
-                        value={activeBranchState.whatsappNumber}
-                        onChange={(e) =>
-                          onUpdateBaseFields({
-                            whatsappNumber: sanitizeWhatsappDigits(e.target.value)
-                          })
-                        }
-                        placeholder="987654321"
-                        className="w-full px-3 py-2 text-xs sm:text-sm font-bold text-slate-800 focus:outline-none"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Optional address/schedule + logo upload */}
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <div className="flex-1 min-w-[200px]">
-                    <input
-                      type="text"
-                      value={activeBranchState.addressOrHours}
-                      onChange={(e) => onUpdateBaseFields({ addressOrHours: e.target.value })}
-                      placeholder="Opcional: Horario o zona (Ej: Lun–Sáb 9am–8pm · Delivery)"
-                      className="w-full px-3 py-2 text-xs font-medium bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-400"
-                    />
-                  </div>
-
                   <input
-                    ref={logoInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={handleLogoUpload}
-                    className="hidden"
+                    type="text"
+                    value={activeBranchState.businessName}
+                    onChange={(e) => onUpdateBaseFields({ businessName: e.target.value })}
+                    placeholder="Ej: Dulce Encanto, Barbería Leo..."
+                    className="w-full px-3 py-2 text-xs sm:text-sm font-semibold bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-500"
                   />
-                  <button
-                    type="button"
-                    onClick={() => logoInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer shrink-0"
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    {activeBranchState.logoDataUrl ? 'Cambiar logo' : 'Subir logo (opc.)'}
-                  </button>
                 </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    WhatsApp para pedidos o citas
+                  </label>
+                  <div className="flex items-center rounded-xl border border-slate-300 bg-white overflow-hidden focus-within:ring-2 focus-within:ring-violet-500">
+                    <span className="px-2.5 py-2 bg-emerald-50 text-emerald-800 font-extrabold text-xs border-r border-slate-200 select-none">
+                      🇵🇪 +51
+                    </span>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={11}
+                      value={activeBranchState.whatsappNumber}
+                      onChange={(e) =>
+                        onUpdateBaseFields({
+                          whatsappNumber: sanitizeWhatsappDigits(e.target.value)
+                        })
+                      }
+                      placeholder="987654321"
+                      className="w-full px-3 py-2 text-xs sm:text-sm font-bold text-slate-800 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {nameSuggestions.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5 animate-fadeIn">
+                  <span className="text-[11px] font-bold text-violet-900">Ideas IA:</span>
+                  {nameSuggestions.map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => {
+                        onUpdateBaseFields({ businessName: n })
+                        setNameSuggestions([])
+                      }}
+                      className="px-2.5 py-1 rounded-full bg-violet-100 hover:bg-violet-200 text-violet-900 text-xs font-bold cursor-pointer"
+                    >
+                      {n}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={activeBranchState.addressOrHours}
+                  onChange={(e) => onUpdateBaseFields({ addressOrHours: e.target.value })}
+                  placeholder="Opcional: Horario o zona (Ej: Lun–Sáb 9am–8pm · Delivery)"
+                  className="flex-1 min-w-[200px] px-3 py-2 text-xs font-medium bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-400"
+                />
+                <input
+                  ref={logoInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => handleSingleImageUpload(e, 'logoDataUrl')}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => logoInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer shrink-0"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  {activeBranchState.logoDataUrl ? 'Cambiar logo' : 'Subir logo (opc.)'}
+                </button>
               </div>
             </div>
 
-            {/* Primary AI Magic Action */}
-            <div className="pt-1 flex flex-col sm:flex-row gap-2.5">
-              <button
-                type="button"
-                disabled={Boolean(aiBusyLabel)}
-                onClick={handleBuildInitialSiteWithAI}
-                className="flex-1 py-3 px-4 rounded-2xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 disabled:opacity-60 text-white font-extrabold text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Sparkles className="w-4 h-4" />
-                {hasAIKey
-                  ? 'Armar mi web personalizada con IA'
-                  : 'Conectar Gemini y armar mi web con IA'}
-              </button>
-            </div>
+            {/* AI Tool-Calling Entry CTA */}
+            <button
+              type="button"
+              disabled={Boolean(aiBusyLabel)}
+              onClick={handleMoldInitialSite}
+              className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 disabled:opacity-60 text-white font-extrabold text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Sparkles className="w-4 h-4" />
+              Moldear mi página web con IA
+            </button>
           </div>
         )}
 
         {/* ============================================================
-            STAGE 2: CATÁLOGO INTELIGENTE (FOTOS + IA SIN PROMPTS)
+            STAGE 2: TUS PRODUCTOS (CONSTRUCCIÓN PROPIA DEL USUARIO)
            ============================================================ */}
         {currentStep === 2 && (
           <div className="space-y-4 animate-fadeIn">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
-                  Tu catálogo de {tpl.terms.itemPlural}
+                  Arma tu lista de {activeBranchState.itemPlural}
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                  Sube una foto para que la IA lo describa por ti, o agrega los tuyos en segundos.
+                  Agrega tus {activeBranchState.itemPlural} reales. Si subes una foto, la IA puede redactar el nombre y descripción por ti.
                 </p>
               </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={Boolean(aiBusyLabel)}
-                  onClick={handleSuggestMoreItems}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-violet-50 hover:bg-violet-100 text-violet-800 border border-violet-200 text-xs font-bold transition cursor-pointer"
-                >
-                  <Lightbulb className="w-3.5 h-3.5 text-violet-600" />
-                  Sugerir 3 con IA
-                </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {items.length >= 2 && (
+                  <button
+                    type="button"
+                    disabled={Boolean(aiBusyLabel)}
+                    onClick={handleImproveAllItemsWithAI}
+                    className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-violet-50 hover:bg-violet-100 text-violet-800 border border-violet-200 text-xs font-bold transition cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-violet-600" />
+                    Pulir textos
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -884,86 +851,47 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-xs font-extrabold shadow-xs transition cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  Nuevo
+                  Agregar {activeBranchState.itemSingular}
                 </button>
               </div>
             </div>
 
-            {/* AI Complementary Item Suggestions */}
-            {catalogAISuggestions.length > 0 && (
-              <div className="p-3.5 rounded-2xl border border-violet-200 bg-violet-50/70 space-y-2.5 animate-fadeIn">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold text-violet-950 flex items-center gap-1.5">
-                    <Sparkles className="w-4 h-4 text-violet-600" />
-                    Ideas de la IA para vender más (clic para agregar):
-                  </span>
+            {items.length === 0 ? (
+              <div className="p-6 rounded-2xl border-2 border-dashed border-slate-300 text-center space-y-3 bg-slate-50/80">
+                <div className="space-y-1">
+                  <p className="text-sm font-extrabold text-slate-800">
+                    Tu catálogo empieza limpio, listo para tus propios {activeBranchState.itemPlural}
+                  </p>
+                  <p className="text-xs text-slate-500 max-w-md mx-auto">
+                    Crea uno desde cero o sube una foto de lo que vendes para que la IA te ayude a describirlo.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                   <button
                     type="button"
-                    onClick={() => setCatalogAISuggestions([])}
-                    className="text-xs font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
+                    onClick={() => {
+                      onAddCatalogItem()
+                      setActiveItemIndex(0)
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-extrabold shadow-xs cursor-pointer"
                   >
-                    Ocultar
+                    <Plus className="w-4 h-4" /> Crear mi primer {activeBranchState.itemSingular}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={Boolean(aiBusyLabel)}
+                    onClick={handleSuggestMoreItems}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white hover:bg-violet-50 border border-violet-200 text-violet-800 text-xs font-bold cursor-pointer"
+                  >
+                    <Lightbulb className="w-3.5 h-3.5 text-violet-600" />
+                    Pedir ideas de ejemplo a la IA
                   </button>
                 </div>
-                <div className="space-y-2">
-                  {catalogAISuggestions.map((sug, i) => (
-                    <div
-                      key={i}
-                      className="p-2.5 rounded-xl bg-white border border-violet-200 flex items-center justify-between gap-2.5"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-extrabold text-slate-900 truncate">
-                            {sug.name}
-                          </span>
-                          <span className="text-xs font-bold text-violet-700 shrink-0">
-                            {formatPEN(sug.price)}
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-500 line-clamp-1">{sug.description}</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onAddCatalogItem({
-                            name: sug.name,
-                            price: sug.price,
-                            description: sug.description,
-                            category: sug.category,
-                            image: `illustration:${sug.imageKey}`
-                          })
-                          setCatalogAISuggestions((prev) => prev.filter((_, idx) => idx !== i))
-                          setActiveItemIndex(items.length)
-                        }}
-                        className="px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold shrink-0 cursor-pointer"
-                      >
-                        + Agregar
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {items.length === 0 ? (
-              <div className="p-6 rounded-2xl border-2 border-dashed border-slate-300 text-center space-y-2.5 bg-slate-50">
-                <p className="text-sm font-bold text-slate-700">
-                  Aún no tienes {tpl.terms.itemPlural} en tu catálogo.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onAddCatalogItem()
-                    setActiveItemIndex(0)
-                  }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-violet-600 text-white text-xs font-bold cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" /> Crear primer {tpl.terms.itemSingular}
-                </button>
               </div>
             ) : (
               <>
-                {/* Visual Scannable Summary Grid */}
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {items.map((item, idx) => (
                     <button
@@ -996,12 +924,11 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                   ))}
                 </div>
 
-                {/* Active Item Editor */}
                 {currentItem && (
                   <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
                       <span className="text-xs font-extrabold text-slate-800">
-                        Editando: {currentItem.name || `${tpl.terms.itemSingular} ${safeIndex + 1}`}
+                        Editando: {currentItem.name || `Nuevo ${activeBranchState.itemSingular}`}
                       </span>
                       <div className="flex items-center gap-1">
                         <button
@@ -1043,11 +970,10 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
-                      {/* Left 8 cols */}
                       <div className="sm:col-span-8 space-y-3">
                         <div>
                           <label className="block text-xs font-bold text-slate-700 mb-1">
-                            Nombre del {tpl.terms.itemSingular}
+                            Nombre del {activeBranchState.itemSingular}
                           </label>
                           <input
                             type="text"
@@ -1055,7 +981,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                             onChange={(e) =>
                               onUpdateCatalogItem(safeIndex, { name: e.target.value })
                             }
-                            placeholder={`Ej: ${tpl.starterItems[0]?.name || 'Nombre'}`}
+                            placeholder={`Ej: Torta de chocolate, Corte clásico...`}
                             className="w-full text-xs sm:text-sm font-semibold px-3 py-2 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-400"
                           />
                         </div>
@@ -1091,42 +1017,58 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                             </label>
                             <select
                               value={
-                                tpl.defaultCategories.includes(currentItem.category)
+                                activeBranchState.categories.includes(currentItem.category)
                                   ? currentItem.category
-                                  : '__custom__'
+                                  : '__new__'
                               }
                               onChange={(e) => {
-                                if (e.target.value !== '__custom__') {
+                                if (e.target.value !== '__new__') {
                                   onUpdateCatalogItem(safeIndex, { category: e.target.value })
                                 } else {
-                                  setCustomCategoryInput(currentItem.category || 'Otros')
+                                  setNewCategoryName('')
+                                  onUpdateCatalogItem(safeIndex, { category: 'Nueva' })
                                 }
                               }}
                               className="w-full text-xs font-semibold px-2.5 py-2 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-400"
                             >
-                              {tpl.defaultCategories.map((cat) => (
+                              {activeBranchState.categories.map((cat) => (
                                 <option key={cat} value={cat}>
                                   {cat}
                                 </option>
                               ))}
-                              <option value="__custom__">Otra categoría...</option>
+                              <option value="__new__">+ Crear categoría...</option>
                             </select>
-                            {!tpl.defaultCategories.includes(currentItem.category) && (
-                              <input
-                                type="text"
-                                value={currentItem.category || customCategoryInput}
-                                onChange={(e) => {
-                                  setCustomCategoryInput(e.target.value)
-                                  onUpdateCatalogItem(safeIndex, { category: e.target.value })
-                                }}
-                                placeholder="Escribe categoría"
-                                className="mt-1.5 w-full text-xs px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
-                              />
+                            {!activeBranchState.categories.includes(currentItem.category) && (
+                              <div className="flex gap-1 mt-1.5">
+                                <input
+                                  type="text"
+                                  value={newCategoryName || currentItem.category}
+                                  onChange={(e) => {
+                                    setNewCategoryName(e.target.value)
+                                    onUpdateCatalogItem(safeIndex, { category: e.target.value })
+                                  }}
+                                  placeholder="Nombre de categoría"
+                                  className="flex-1 text-xs px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const cat = (newCategoryName || currentItem.category).trim()
+                                    if (cat && !activeBranchState.categories.includes(cat)) {
+                                      onUpdateBranchDirect({
+                                        categories: [...activeBranchState.categories, cat]
+                                      })
+                                    }
+                                  }}
+                                  className="px-2 py-1 rounded-lg bg-violet-600 text-white text-[11px] font-bold cursor-pointer"
+                                >
+                                  OK
+                                </button>
+                              </div>
                             )}
                           </div>
                         </div>
 
-                        {/* Description + Zero-Prompt AI buttons */}
                         <div className="space-y-1.5">
                           <div className="flex flex-wrap items-center justify-between gap-1.5">
                             <label className="text-xs font-bold text-slate-700">
@@ -1134,9 +1076,9 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                             </label>
                             <div className="flex flex-wrap gap-1">
                               {[
-                                { label: '✨ Redactar atractiva', intent: 'Descripción atractiva y apetitosa/vendedora' },
-                                { label: '🔥 Resaltar oferta', intent: 'Enfocar en beneficio, calidad y por qué comprarlo hoy' },
-                                { label: '✂️ Más corta', intent: 'Versión muy corta y directa de máximo 12 palabras' }
+                                { label: '✨ Redactar con IA', intent: 'Descripción atractiva y clara para vender' },
+                                { label: '🔥 Resaltar oferta', intent: 'Enfocar en valor, calidad y compra inmediata' },
+                                { label: '✂️ Más corta', intent: 'Muy breve, máximo 12 palabras' }
                               ].map((chip) => (
                                 <button
                                   key={chip.label}
@@ -1158,35 +1100,31 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                             onChange={(e) =>
                               onUpdateCatalogItem(safeIndex, { description: e.target.value })
                             }
-                            placeholder="Describe tamaño, material, ingredientes o qué incluye..."
+                            placeholder="Describe tamaño, ingredientes, qué incluye o detalles..."
                             className="w-full text-left text-xs sm:text-sm font-medium px-3 py-2 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-400 resize-none"
                           />
                         </div>
 
-                        {/* Wholesale price */}
-                        {(resolvedType === 'tienda' ||
-                          showWholesaleFields ||
+                        {(showWholesaleFields ||
                           (currentItem.wholesalePrice && currentItem.wholesalePrice > 0)) ? (
                           <div className="p-2.5 rounded-xl border border-emerald-200 bg-emerald-50/50 space-y-2">
                             <div className="flex items-center justify-between">
                               <span className="text-xs font-bold text-emerald-900">
                                 Precio al por mayor (opcional)
                               </span>
-                              {resolvedType !== 'tienda' && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setShowWholesaleFields(false)
-                                    onUpdateCatalogItem(safeIndex, {
-                                      wholesalePrice: null,
-                                      wholesaleLabel: ''
-                                    })
-                                  }}
-                                  className="text-xs font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
-                                >
-                                  Quitar
-                                </button>
-                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowWholesaleFields(false)
+                                  onUpdateCatalogItem(safeIndex, {
+                                    wholesalePrice: null,
+                                    wholesaleLabel: ''
+                                  })
+                                }}
+                                className="text-xs font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
+                              >
+                                Quitar
+                              </button>
                             </div>
                             <div className="grid grid-cols-2 gap-2">
                               <div className="flex items-center rounded-lg border border-emerald-200 bg-white overflow-hidden">
@@ -1246,10 +1184,10 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                             />
                             <div>
                               <span className="text-xs font-bold text-slate-800 block">
-                                Destacar como más vendido
+                                Destacar como favorito
                               </span>
                               <span className="text-[11px] text-slate-500">
-                                Sube al inicio de tu catálogo automáticamente
+                                Sube primero en tu catálogo
                               </span>
                             </div>
                           </div>
@@ -1261,7 +1199,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                                 safeIndex,
                                 {
                                   isFeatured: e.target.checked,
-                                  badge: e.target.checked ? tpl.terms.featuredBadge : undefined
+                                  badge: e.target.checked ? activeBranchState.featuredBadge : undefined
                                 },
                                 true
                               )
@@ -1271,11 +1209,9 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                         </label>
                       </div>
 
-                      {/* Right 4 cols: Photo + AI Vision Detection */}
+                      {/* Photo + AI Vision + Icon Picker */}
                       <div className="sm:col-span-4 flex flex-col items-center p-3 rounded-xl border border-slate-200 bg-white text-center space-y-2.5">
-                        <span className="text-xs font-bold text-slate-700">
-                          Foto del {tpl.terms.itemSingular}
-                        </span>
+                        <span className="text-xs font-bold text-slate-700">Imagen</span>
 
                         <CatalogIllustration
                           image={currentItem.image}
@@ -1287,7 +1223,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                           ref={fileInputRef}
                           type="file"
                           accept="image/*"
-                          onChange={(e) => handleLocalFileChange(e, true)}
+                          onChange={handleLocalFileChange}
                           className="hidden"
                         />
 
@@ -1308,7 +1244,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                             className="w-full py-1.5 px-2.5 bg-violet-600 hover:bg-violet-700 text-white font-bold text-[11px] rounded-xl transition flex items-center justify-center gap-1 cursor-pointer"
                           >
                             <Sparkles className="w-3 h-3" />
-                            Describir foto con IA
+                            Leer foto con IA
                           </button>
                         )}
 
@@ -1322,8 +1258,8 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                         </button>
 
                         {showGalleryPicker && (
-                          <div className="w-full grid grid-cols-3 gap-1.5 pt-1 border-t border-slate-100">
-                            {tpl.galleryOptions.map((opt) => (
+                          <div className="w-full grid grid-cols-3 gap-1.5 pt-1 border-t border-slate-100 max-h-40 overflow-y-auto">
+                            {GALLERY_ICONS.map((opt) => (
                               <button
                                 key={opt.id}
                                 type="button"
@@ -1351,119 +1287,400 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                     </div>
                   </div>
                 )}
+
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={Boolean(aiBusyLabel)}
+                    onClick={handleSuggestMoreItems}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-violet-700 hover:underline cursor-pointer"
+                  >
+                    <Lightbulb className="w-3.5 h-3.5" />
+                    ¿Necesitas más ideas? Sugerir 3 {activeBranchState.itemPlural} con IA
+                  </button>
+                </div>
               </>
+            )}
+
+            {/* Optional AI Item Suggestions */}
+            {catalogAISuggestions.length > 0 && (
+              <div className="p-3.5 rounded-2xl border border-violet-200 bg-violet-50/70 space-y-2.5 animate-fadeIn">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold text-violet-950 flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-violet-600" />
+                    Ideas opcionales para tu negocio (elige solo las que quieras):
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCatalogAISuggestions([])}
+                    className="text-xs font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
+                  >
+                    Cerrar
+                  </button>
+                </div>
+                <div className="space-y-2">
+                  {catalogAISuggestions.map((sug, i) => (
+                    <div
+                      key={i}
+                      className="p-2.5 rounded-xl bg-white border border-violet-200 flex items-center justify-between gap-2.5"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span>{sug.emoji}</span>
+                          <span className="text-xs font-extrabold text-slate-900 truncate">
+                            {sug.name}
+                          </span>
+                          <span className="text-xs font-bold text-violet-700 shrink-0">
+                            {formatPEN(sug.price)}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-500 line-clamp-1">{sug.description}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onAddCatalogItem({
+                            name: sug.name,
+                            price: sug.price,
+                            description: sug.description,
+                            category: sug.category,
+                            image: `emoji:${sug.emoji || '✨'}`
+                          })
+                          setCatalogAISuggestions((prev) => prev.filter((_, idx) => idx !== i))
+                          setActiveItemIndex(items.length)
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold shrink-0 cursor-pointer"
+                      >
+                        + Agregar
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
           </div>
         )}
 
         {/* ============================================================
-            STAGE 3: MANIPULACIÓN DIRECTA + GUÍA CONTEXTUAL DE IA
+            STAGE 3: DISEÑO LIBRE + MANIPULACIÓN DIRECTA GUIADA POR IA
            ============================================================ */}
         {currentStep === 3 && (
           <div className="space-y-4 animate-fadeIn">
             <div>
               <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
-                Toca cualquier parte de tu web para personalizarla
+                Moldea tu web libremente con IA o tocando a la derecha
               </h1>
               <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                Selecciona un texto, botón o producto en la vista previa de la derecha. Yo te acompaño con sugerencias listas en un clic.
+                Haz clic en cualquier bloque o producto de tu web para personalizarlo, o dile a la IA qué estilo probar.
               </p>
             </div>
 
-            {/* Quick element selector synchronized with RightLivePreview */}
-            <div className="flex flex-wrap gap-1.5">
-              {(
-                [
-                  { key: 'brand', label: 'Marca / Logo' },
-                  { key: 'heroTitle', label: 'Título Principal' },
-                  { key: 'heroSubtitle', label: 'Subtítulo' },
-                  { key: 'ctaButton', label: 'Botón Principal' },
-                  { key: 'catalogSection', label: tpl.terms.catalogTitle },
-                  { key: 'contactSection', label: 'Contacto / Horario' }
-                ] as { key: SelectedElementKey; label: string }[]
-              ).map((el) => (
-                <button
-                  key={el.key}
-                  type="button"
-                  onClick={() => {
-                    onTogglePreviewMode('edit')
-                    onSelectElement(el.key)
-                  }}
-                  className={`px-3 py-1.5 rounded-full text-xs font-bold border transition cursor-pointer ${
-                    selectedElement === el.key
-                      ? 'bg-blue-600 text-white border-blue-700 shadow-xs'
-                      : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300'
-                  }`}
-                >
-                  {el.label}
-                </button>
-              ))}
-            </div>
-
-            {/* CONTEXTUAL COMPANION CARD BASED ON WHAT WAS CLICKED ON THE RIGHT */}
             {!selectedElement ? (
-              <div className="p-4 rounded-2xl border-2 border-dashed border-blue-300 bg-blue-50/50 space-y-3">
-                <div className="flex items-start gap-2.5">
-                  <MousePointerClick className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
-                  <div>
-                    <h3 className="text-sm font-extrabold text-slate-900">
-                      Haz clic en cualquier elemento a la derecha
-                    </h3>
-                    <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                      Al tocar un título, botón, tarjeta de producto o bloque en tu vista previa, aquí aparecerán opciones guiadas por IA para cambiarlo al instante.
-                    </p>
+              /* GLOBAL FREE DESIGN + AI TOOLS WHEN NOTHING SPECIFIC IS SELECTED */
+              <div className="space-y-4">
+                {/* Zero-prompt AI Molding Directions */}
+                <div className="p-4 rounded-2xl border border-violet-200 bg-violet-50/50 space-y-2.5">
+                  <span className="text-xs font-extrabold text-violet-950 flex items-center gap-1.5">
+                    <Wand2 className="w-4 h-4 text-violet-600" />
+                    Transformar apariencia completa con IA (herramientas libres):
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { label: '🎨 Nueva paleta y estilo', intent: 'Propón una paleta de colores y distribución fresca y distinta para este negocio' },
+                      { label: '✨ Más elegante y boutique', intent: 'Haz que luzca elegante, sofisticada, con tipografía serif o limpia y mucho aire visual' },
+                      { label: '🔥 Más llamativa y directa', intent: 'Usa alto contraste, tonos vibrantes, tarjetas destacadas y enfoque en ventas rápidas' },
+                      { label: '🌿 Cálida y artesanal', intent: 'Colores suaves cálidos, acogedores y diseño cercano con historia del negocio' }
+                    ].map((chip) => (
+                      <button
+                        key={chip.label}
+                        type="button"
+                        disabled={Boolean(aiBusyLabel)}
+                        onClick={() => handleMoldElementOrPage('wholePage', chip.intent)}
+                        className="px-3 py-1.5 rounded-xl bg-white hover:bg-violet-100 border border-violet-200 text-xs font-bold text-violet-950 transition cursor-pointer"
+                      >
+                        {chip.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
 
-                {/* General Style Theme Switcher */}
-                <div className="pt-2 border-t border-blue-200/70 space-y-2">
-                  <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <Palette className="w-3.5 h-3.5 text-violet-600" />
-                    O cambia el estilo visual completo:
-                  </span>
+                {/* Free Manual Visual Controls */}
+                <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-3.5">
+                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-800">
+                    <Palette className="w-4 h-4 text-blue-600" />
+                    Ajuste libre a tu gusto (colores, diseño y formas)
+                  </div>
+
+                  {/* Free Color Pickers + Curated Accent */}
                   <div className="grid grid-cols-3 gap-2">
-                    {(['moderno', 'rustico', 'urbano'] as StyleTheme[]).map((themeId) => {
-                      const preset = STYLE_THEME_PRESETS[themeId]
-                      const isSel = activeBranchState.styleTheme === themeId
-                      return (
+                    <label className="p-2 rounded-xl bg-white border border-slate-200 flex items-center justify-between gap-2 cursor-pointer">
+                      <span className="text-[11px] font-bold text-slate-700">Fondo</span>
+                      <input
+                        type="color"
+                        value={d.pageBg.startsWith('#') ? d.pageBg : '#ffffff'}
+                        onChange={(e) => onUpdateDesignDirect({ pageBg: e.target.value }, true)}
+                        className="w-7 h-7 rounded cursor-pointer border-0 bg-transparent"
+                      />
+                    </label>
+                    <label className="p-2 rounded-xl bg-white border border-slate-200 flex items-center justify-between gap-2 cursor-pointer">
+                      <span className="text-[11px] font-bold text-slate-700">Portada</span>
+                      <input
+                        type="color"
+                        value={d.heroBg.startsWith('#') ? d.heroBg : '#f5f3ff'}
+                        onChange={(e) => onUpdateDesignDirect({ heroBg: e.target.value }, true)}
+                        className="w-7 h-7 rounded cursor-pointer border-0 bg-transparent"
+                      />
+                    </label>
+                    <label className="p-2 rounded-xl bg-white border border-slate-200 flex items-center justify-between gap-2 cursor-pointer">
+                      <span className="text-[11px] font-bold text-slate-700">Botones</span>
+                      <input
+                        type="color"
+                        value={d.accentColor.startsWith('#') ? d.accentColor : '#6d28d9'}
+                        onChange={(e) => onUpdateDesignDirect({ accentColor: e.target.value }, true)}
+                        className="w-7 h-7 rounded cursor-pointer border-0 bg-transparent"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {CURATED_COLORS.map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        onClick={() => onUpdateDesignDirect({ accentColor: hex }, true)}
+                        style={{ backgroundColor: hex }}
+                        className={`w-6 h-6 rounded-full border-2 cursor-pointer ${
+                          d.accentColor === hex ? 'border-slate-900 scale-110' : 'border-white shadow-xs'
+                        }`}
+                        title={hex}
+                      />
+                    ))}
+                  </div>
+
+                  {/* Hero Layout */}
+                  <div>
+                    <span className="block text-xs font-bold text-slate-700 mb-1.5">
+                      Distribución de portada
+                    </span>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {(
+                        [
+                          { id: 'centered', label: 'Centrada' },
+                          { id: 'split-left', label: 'Con foto' },
+                          { id: 'banner-card', label: 'Tarjeta' },
+                          { id: 'minimal', label: 'Minimal' }
+                        ] as { id: HeroLayout; label: string }[]
+                      ).map((hl) => (
                         <button
-                          key={themeId}
+                          key={hl.id}
                           type="button"
-                          onClick={() => onSelectStyleTheme(themeId)}
-                          className={`p-2.5 rounded-xl border-2 text-left transition cursor-pointer ${
-                            isSel
-                              ? 'border-violet-600 bg-white shadow-xs ring-2 ring-violet-100'
-                              : 'border-slate-200 bg-white hover:border-slate-300'
+                          onClick={() => onUpdateDesignDirect({ heroLayout: hl.id }, true)}
+                          className={`py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                            d.heroLayout === hl.id
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-white text-slate-700 border-slate-200'
                           }`}
                         >
-                          <div
-                            className={`w-full h-9 rounded-lg border flex items-center justify-center mb-1.5 ${preset.swatchBg} ${preset.swatchBorder}`}
-                          >
-                            <span className={`text-sm font-bold ${preset.swatchText}`}>Aa</span>
-                          </div>
-                          <div className="text-xs font-extrabold text-slate-900">
-                            {preset.shortName}
-                          </div>
+                          {hl.label}
                         </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Catalog Layout */}
+                  <div>
+                    <span className="block text-xs font-bold text-slate-700 mb-1.5">
+                      Forma de mostrar el catálogo
+                    </span>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {(
+                        [
+                          { id: 'grid-2', label: '2 Col.' },
+                          { id: 'list', label: 'Lista' },
+                          { id: 'grid-3', label: '3 Col.' },
+                          { id: 'showcase', label: 'Vitrina' }
+                        ] as { id: CatalogLayout; label: string }[]
+                      ).map((cl) => (
+                        <button
+                          key={cl.id}
+                          type="button"
+                          onClick={() => onUpdateDesignDirect({ catalogLayout: cl.id }, true)}
+                          className={`py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                            d.catalogLayout === cl.id
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-white text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          {cl.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Font + Card Radius + Card Style */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <span className="block text-xs font-bold text-slate-700 mb-1">Tipografía</span>
+                      <div className="flex gap-1">
+                        {(
+                          [
+                            { id: 'sans', label: 'Limpia' },
+                            { id: 'serif', label: 'Clásica' },
+                            { id: 'display', label: 'Fuerte' }
+                          ] as { id: FontStyle; label: string }[]
+                        ).map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => onUpdateDesignDirect({ fontStyle: f.id }, true)}
+                            className={`flex-1 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                              d.fontStyle === f.id
+                                ? 'bg-slate-900 text-white border-slate-900'
+                                : 'bg-white text-slate-700 border-slate-200'
+                            }`}
+                          >
+                            {f.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <span className="block text-xs font-bold text-slate-700 mb-1">Bordes</span>
+                      <div className="flex gap-1">
+                        {(
+                          [
+                            { id: 'sharp', label: 'Recto' },
+                            { id: 'medium', label: 'Suave' },
+                            { id: 'rounded', label: 'Redondo' },
+                            { id: 'pill', label: 'Cápsula' }
+                          ] as { id: CardRadius; label: string }[]
+                        ).map((r) => (
+                          <button
+                            key={r.id}
+                            type="button"
+                            onClick={() => onUpdateDesignDirect({ cardRadius: r.id }, true)}
+                            className={`flex-1 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                              d.cardRadius === r.id
+                                ? 'bg-slate-900 text-white border-slate-900'
+                                : 'bg-white text-slate-700 border-slate-200'
+                            }`}
+                          >
+                            {r.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <span className="block text-xs font-bold text-slate-700 mb-1">Estilo de tarjetas</span>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {(
+                        [
+                          { id: 'outlined', label: 'Borde' },
+                          { id: 'elevated', label: 'Sombra' },
+                          { id: 'soft', label: 'Suave' },
+                          { id: 'minimal', label: 'Minimal' }
+                        ] as { id: CardStyle; label: string }[]
+                      ).map((cs) => (
+                        <button
+                          key={cs.id}
+                          type="button"
+                          onClick={() => onUpdateDesignDirect({ cardStyle: cs.id }, true)}
+                          className={`py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                            d.cardStyle === cs.id
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-white text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          {cs.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Section Order */}
+                <div className="p-3.5 rounded-2xl border border-slate-200 bg-white space-y-2">
+                  <span className="text-xs font-extrabold text-slate-800 block">
+                    Orden de secciones de tu página
+                  </span>
+                  <div className="space-y-1.5">
+                    {activeBranchState.sectionOrder.map((sec, idx) => {
+                      const isHidden = activeBranchState.hiddenSections.includes(sec)
+                      const labels: Record<SectionKey, string> = {
+                        promoBanner: 'Franja de anuncio',
+                        hero: 'Portada principal',
+                        highlights: 'Puntos fuertes',
+                        catalog: activeBranchState.catalogTitle,
+                        story: 'Nuestra historia',
+                        testimonials: 'Opiniones de clientes',
+                        contact: 'Contacto y WhatsApp'
+                      }
+                      return (
+                        <div
+                          key={sec}
+                          className="flex items-center justify-between px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50/70 text-xs"
+                        >
+                          <span className={`font-semibold ${isHidden ? 'opacity-50' : ''}`}>
+                            {labels[sec]}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => handleMoveSection(sec, 'up')}
+                              className="p-1 rounded hover:bg-slate-200 disabled:opacity-30 cursor-pointer"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === activeBranchState.sectionOrder.length - 1}
+                              onClick={() => handleMoveSection(sec, 'down')}
+                              className="p-1 rounded hover:bg-slate-200 disabled:opacity-30 cursor-pointer"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleSectionVisibility(sec)}
+                              className={`px-2 py-0.5 rounded text-[11px] font-bold border cursor-pointer ${
+                                isHidden
+                                  ? 'bg-white text-slate-500 border-slate-300'
+                                  : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              }`}
+                            >
+                              {isHidden ? 'Oculto' : 'Visible'}
+                            </button>
+                          </div>
+                        </div>
                       )
                     })}
                   </div>
+                </div>
+
+                <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900 flex items-center gap-2">
+                  <MousePointerClick className="w-4 h-4 text-blue-600 shrink-0" />
+                  <span>
+                    Tip: haz clic en cualquier parte de tu web a la derecha para editarla en detalle con la IA.
+                  </span>
                 </div>
               </div>
             ) : selectedCatalogItem && selectedCatalogItemIndex >= 0 ? (
               /* SELECTED PRODUCT CARD IN RIGHT PREVIEW */
               <div className="p-4 rounded-2xl border border-blue-300 bg-blue-50/40 space-y-3.5 animate-fadeIn">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold text-blue-950 flex items-center gap-1.5">
-                    <Sparkles className="w-4 h-4 text-blue-600" />
-                    Seleccionaste un {tpl.terms.itemSingular}: {selectedCatalogItem.name}
+                  <span className="text-xs font-extrabold text-blue-950">
+                    Editando producto: {selectedCatalogItem.name}
                   </span>
                   <button
                     type="button"
                     onClick={() => onSelectElement(null)}
-                    className="text-xs font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
+                    className="text-xs font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
                   >
-                    Listo
+                    ← Volver a diseño general
                   </button>
                 </div>
 
@@ -1476,7 +1693,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                       onChange={(e) =>
                         onUpdateCatalogItem(selectedCatalogItemIndex, { name: e.target.value })
                       }
-                      className="w-full px-3 py-2 text-xs sm:text-sm font-semibold bg-white border border-blue-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-400"
+                      className="w-full px-3 py-2 text-xs sm:text-sm font-semibold bg-white border border-blue-200 rounded-xl"
                     />
                   </div>
                   <div>
@@ -1491,7 +1708,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                           price: Math.max(0, parseFloat(e.target.value) || 0)
                         })
                       }
-                      className="w-full px-3 py-2 text-xs sm:text-sm font-bold bg-white border border-blue-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-400"
+                      className="w-full px-3 py-2 text-xs sm:text-sm font-bold bg-white border border-blue-200 rounded-xl"
                     />
                   </div>
                 </div>
@@ -1504,21 +1721,20 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                     onChange={(e) =>
                       onUpdateCatalogItem(selectedCatalogItemIndex, { description: e.target.value })
                     }
-                    className="w-full px-3 py-2 text-xs sm:text-sm font-medium bg-white border border-blue-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-400 resize-none"
+                    className="w-full px-3 py-2 text-xs sm:text-sm font-medium bg-white border border-blue-200 rounded-xl resize-none"
                   />
                 </div>
 
-                {/* Zero-Prompt AI Actions for Selected Card */}
-                <div className="space-y-1.5 pt-1">
+                <div className="space-y-1.5">
                   <span className="text-xs font-bold text-violet-900 flex items-center gap-1">
                     <Wand2 className="w-3.5 h-3.5 text-violet-600" />
-                    ¿Cómo quieres mejorar este {tpl.terms.itemSingular} con IA?
+                    Mejorar este {activeBranchState.itemSingular} con IA:
                   </span>
                   <div className="flex flex-wrap gap-1.5">
                     {[
-                      { label: '✨ Más tentador y vendedor', intent: 'Hacer el nombre y descripción mucho más atractivos para vender más' },
-                      { label: '🤝 Más sencillo y claro', intent: 'Explicarlo en palabras simples y cotidianas' },
-                      { label: '🔥 Destacar como promo', intent: 'Darle enfoque promocional y añadir badge si conviene' }
+                      { label: '✨ Más tentador', intent: 'Hacer el nombre y descripción muy atractivos y vendedores' },
+                      { label: '🤝 Más claro', intent: 'Explicarlo en palabras simples y directas' },
+                      { label: '🔥 Enfoque oferta', intent: 'Darle enfoque promocional y añadir etiqueta llamativa' }
                     ].map((opt) => (
                       <button
                         key={opt.label}
@@ -1531,7 +1747,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                             opt.intent
                           )
                         }
-                        className="px-3 py-1.5 rounded-xl bg-white hover:bg-violet-50 border border-violet-200 text-xs font-bold text-violet-900 transition cursor-pointer"
+                        className="px-3 py-1.5 rounded-xl bg-white hover:bg-violet-50 border border-violet-200 text-xs font-bold text-violet-900 cursor-pointer"
                       >
                         {opt.label}
                       </button>
@@ -1540,90 +1756,97 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                 </div>
               </div>
             ) : (
-              /* SELECTED HERO / BRAND / CTA / CONTACT / CATALOG SECTION */
+              /* SELECTED SPECIFIC ELEMENT / SECTION ON THE CANVAS */
               <div className="p-4 rounded-2xl border border-blue-300 bg-blue-50/40 space-y-3.5 animate-fadeIn">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-extrabold text-blue-950">
-                    Editando:{' '}
-                    {selectedElement === 'brand'
-                      ? 'Marca / Logo'
+                    Seleccionaste:{' '}
+                    {selectedElement === 'navbar'
+                      ? 'Barra superior'
+                      : selectedElement === 'brand'
+                      ? 'Tu Marca / Logo'
+                      : selectedElement === 'promoBanner'
+                      ? 'Franja de anuncio'
+                      : selectedElement === 'heroSection'
+                      ? 'Portada completa'
+                      : selectedElement === 'heroBadge'
+                      ? 'Etiqueta de portada'
                       : selectedElement === 'heroTitle'
                       ? 'Título principal'
                       : selectedElement === 'heroSubtitle'
-                      ? 'Subtítulo / Eslogan'
+                      ? 'Subtítulo'
                       : selectedElement === 'ctaButton'
-                      ? 'Botón de acción'
-                      : selectedElement === 'contactSection'
-                      ? 'Bloque de Contacto y Horario'
-                      : tpl.terms.catalogTitle}
+                      ? 'Botón principal'
+                      : selectedElement === 'highlightsSection'
+                      ? 'Puntos fuertes'
+                      : selectedElement === 'catalogSection'
+                      ? 'Sección de Catálogo'
+                      : selectedElement === 'storySection'
+                      ? 'Nuestra historia'
+                      : selectedElement === 'testimonialsSection'
+                      ? 'Opiniones de clientes'
+                      : 'Contacto y pagos'}
                   </span>
                   <button
                     type="button"
                     onClick={() => onSelectElement(null)}
-                    className="text-xs font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
+                    className="text-xs font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
                   >
-                    Ver estilos generales
+                    ← Volver a diseño general
                   </button>
                 </div>
 
-                {/* Direct Editable Input for Text Elements */}
+                {/* Text Input + AI 3-Option Suggestions for Text Elements */}
                 {(selectedElement === 'brand' ||
+                  selectedElement === 'promoBanner' ||
+                  selectedElement === 'heroBadge' ||
                   selectedElement === 'heroTitle' ||
                   selectedElement === 'heroSubtitle' ||
-                  selectedElement === 'ctaButton') && (
+                  selectedElement === 'ctaButton' ||
+                  selectedElement === 'catalogSection') && (
                   <div className="space-y-3">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Edita el texto directamente (o elige una sugerencia de IA abajo):
-                      </label>
-                      <input
-                        type="text"
-                        value={directDraft}
-                        onChange={(e) => {
-                          const val = e.target.value
-                          setDirectDraft(val)
-                          // Live preview update without polluting undo stack per keystroke
-                          if (selectedElement === 'brand') {
-                            onUpdateBranchDirect({ businessName: val }, false)
-                          } else if (selectedElement === 'heroTitle') {
-                            onUpdateBranchDirect({ heroTitle: val }, false)
-                          } else if (selectedElement === 'heroSubtitle') {
-                            onUpdateBranchDirect({ heroSubtitle: val, slogan: val }, false)
-                          } else if (selectedElement === 'ctaButton') {
-                            onUpdateBranchDirect({ buttonText: val }, false)
-                          }
-                        }}
-                        onBlur={commitDirectDraft}
-                        className="w-full px-3.5 py-2 text-xs sm:text-sm font-semibold bg-white border border-blue-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
-                      />
-                    </div>
+                    <input
+                      type="text"
+                      value={directDraft}
+                      onChange={(e) => {
+                        const val = e.target.value
+                        setDirectDraft(val)
+                        if (selectedElement === 'brand') onUpdateBranchDirect({ businessName: val }, false)
+                        if (selectedElement === 'promoBanner') onUpdateBranchDirect({ promoText: val }, false)
+                        if (selectedElement === 'heroBadge') onUpdateBranchDirect({ heroBadge: val }, false)
+                        if (selectedElement === 'heroTitle') onUpdateBranchDirect({ heroTitle: val }, false)
+                        if (selectedElement === 'heroSubtitle') onUpdateBranchDirect({ heroSubtitle: val }, false)
+                        if (selectedElement === 'ctaButton') onUpdateBranchDirect({ buttonText: val }, false)
+                        if (selectedElement === 'catalogSection') onUpdateBranchDirect({ catalogTitle: val }, false)
+                      }}
+                      onBlur={commitDirectDraft}
+                      className="w-full px-3.5 py-2 text-xs sm:text-sm font-semibold bg-white border border-blue-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
 
-                    {/* Zero-Prompt AI Intent Chips */}
                     <div className="space-y-2">
                       <span className="text-xs font-bold text-violet-900 flex items-center gap-1.5">
                         <Wand2 className="w-3.5 h-3.5 text-violet-600" />
-                        ¿Qué quieres probar aquí? La IA genera 3 ideas al instante:
+                        Pide 3 ideas a la IA sin escribir prompts:
                       </span>
                       <div className="flex flex-wrap gap-1.5">
                         {[
-                          { label: '🔥 Más vendedor', intent: 'Más persuasivo y orientado a que compren hoy' },
-                          { label: '🤝 Más cercano', intent: 'Más amigable, cálido y familiar' },
-                          { label: '✂️ Más corto', intent: 'Más breve, directo y fácil de leer en celular' },
-                          { label: '✨ Más elegante', intent: 'Más profesional, confiable y cuidado' }
+                          { label: '🔥 Más vendedor', intent: 'Más persuasivo y orientado a compra inmediata' },
+                          { label: '🤝 Más cercano', intent: 'Más cálido, amigable y familiar' },
+                          { label: '✂️ Más corto', intent: 'Muy breve y directo para leer rápido' },
+                          { label: '✨ Más elegante', intent: 'Más sofisticado y confiable' }
                         ].map((chip) => (
                           <button
                             key={chip.label}
                             type="button"
                             disabled={Boolean(aiBusyLabel)}
                             onClick={() => handleGenerateElementSuggestions(chip.intent)}
-                            className="px-3 py-1.5 rounded-xl bg-white hover:bg-violet-50 border border-violet-200 hover:border-violet-400 text-xs font-bold text-violet-900 transition cursor-pointer"
+                            className="px-3 py-1.5 rounded-xl bg-white hover:bg-violet-50 border border-violet-200 text-xs font-bold text-violet-900 cursor-pointer"
                           >
                             {chip.label}
                           </button>
                         ))}
                       </div>
 
-                      {/* Real Gemini AI Results */}
                       {elementAISuggestions.length > 0 && (
                         <div className="space-y-1.5 pt-1 animate-fadeIn">
                           {elementAISuggestions.map((suggestion, idx) => (
@@ -1631,18 +1854,20 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                               key={idx}
                               type="button"
                               onClick={() => {
-                                if (selectedElement === 'brand') {
+                                if (selectedElement === 'brand')
                                   onUpdateBranchDirect({ businessName: suggestion }, true)
-                                } else if (selectedElement === 'heroSubtitle') {
-                                  onUpdateBranchDirect(
-                                    { heroSubtitle: suggestion, slogan: suggestion },
-                                    true
-                                  )
-                                } else if (selectedElement === 'ctaButton') {
-                                  onUpdateBranchDirect({ buttonText: suggestion }, true)
-                                } else {
+                                if (selectedElement === 'promoBanner')
+                                  onUpdateBranchDirect({ promoText: suggestion }, true)
+                                if (selectedElement === 'heroBadge')
+                                  onUpdateBranchDirect({ heroBadge: suggestion }, true)
+                                if (selectedElement === 'heroTitle')
                                   onUpdateBranchDirect({ heroTitle: suggestion }, true)
-                                }
+                                if (selectedElement === 'heroSubtitle')
+                                  onUpdateBranchDirect({ heroSubtitle: suggestion }, true)
+                                if (selectedElement === 'ctaButton')
+                                  onUpdateBranchDirect({ buttonText: suggestion }, true)
+                                if (selectedElement === 'catalogSection')
+                                  onUpdateBranchDirect({ catalogTitle: suggestion }, true)
                                 setDirectDraft(suggestion)
                                 onShowToast('✨ Sugerencia aplicada')
                               }}
@@ -1650,7 +1875,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                             >
                               <span>&ldquo;{suggestion}&rdquo;</span>
                               <span className="text-[11px] font-extrabold text-violet-700 shrink-0">
-                                Usar esta
+                                Aplicar
                               </span>
                             </button>
                           ))}
@@ -1660,12 +1885,161 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                   </div>
                 )}
 
-                {selectedElement === 'contactSection' && (
+                {/* Specific Controls for Hero Section */}
+                {selectedElement === 'heroSection' && (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="p-2 rounded-xl bg-white border border-slate-200 flex items-center justify-between cursor-pointer">
+                        <span className="text-xs font-bold text-slate-700">Color de portada</span>
+                        <input
+                          type="color"
+                          value={d.heroBg.startsWith('#') ? d.heroBg : '#f5f3ff'}
+                          onChange={(e) => onUpdateDesignDirect({ heroBg: e.target.value }, true)}
+                          className="w-7 h-7 rounded cursor-pointer border-0"
+                        />
+                      </label>
+                      <div>
+                        <input
+                          ref={heroPhotoInputRef}
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) => handleSingleImageUpload(e, 'heroImageDataUrl')}
+                          className="hidden"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => heroPhotoInputRef.current?.click()}
+                          className="w-full h-full px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-xs font-bold text-slate-800 cursor-pointer"
+                        >
+                          📸 {activeBranchState.heroImageDataUrl ? 'Cambiar foto portada' : 'Subir foto portada'}
+                        </button>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={Boolean(aiBusyLabel)}
+                      onClick={() =>
+                        handleMoldElementOrPage(
+                          'heroSection',
+                          'Renueva los colores, distribución y textos de la portada para que sorprenda'
+                        )
+                      }
+                      className="w-full py-2 px-3 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" /> Rediseñar portada completa con IA
+                    </button>
+                  </div>
+                )}
+
+                {/* Specific Controls for Highlights */}
+                {selectedElement === 'highlightsSection' && (
                   <div className="space-y-2.5">
+                    {activeBranchState.highlights.map((hl, idx) => (
+                      <div key={hl.id} className="p-2.5 rounded-xl bg-white border border-slate-200 space-y-1.5">
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            value={hl.emoji}
+                            onChange={(e) => {
+                              const copy = [...activeBranchState.highlights]
+                              copy[idx] = { ...copy[idx], emoji: e.target.value }
+                              onUpdateBranchDirect({ highlights: copy }, false)
+                            }}
+                            className="w-12 px-2 py-1 text-center bg-slate-50 border border-slate-200 rounded-lg text-sm"
+                          />
+                          <input
+                            type="text"
+                            value={hl.title}
+                            onChange={(e) => {
+                              const copy = [...activeBranchState.highlights]
+                              copy[idx] = { ...copy[idx], title: e.target.value }
+                              onUpdateBranchDirect({ highlights: copy }, false)
+                            }}
+                            className="flex-1 px-2.5 py-1 text-xs font-bold bg-slate-50 border border-slate-200 rounded-lg"
+                          />
+                        </div>
+                        <input
+                          type="text"
+                          value={hl.detail}
+                          onChange={(e) => {
+                            const copy = [...activeBranchState.highlights]
+                            copy[idx] = { ...copy[idx], detail: e.target.value }
+                            onUpdateBranchDirect({ highlights: copy }, false)
+                          }}
+                          className="w-full px-2.5 py-1 text-xs bg-slate-50 border border-slate-200 rounded-lg"
+                        />
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      disabled={Boolean(aiBusyLabel)}
+                      onClick={() =>
+                        handleMoldElementOrPage(
+                          'highlightsSection',
+                          'Genera 3 beneficios de confianza concretos para este negocio'
+                        )
+                      }
+                      className="w-full py-2 px-3 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" /> Adaptar puntos fuertes con IA
+                    </button>
+                  </div>
+                )}
+
+                {/* Specific Controls for Story */}
+                {selectedElement === 'storySection' && (
+                  <div className="space-y-2.5">
+                    <input
+                      type="text"
+                      value={activeBranchState.storyTitle}
+                      onChange={(e) => onUpdateBranchDirect({ storyTitle: e.target.value }, false)}
+                      className="w-full px-3 py-2 text-xs font-bold bg-white border border-blue-200 rounded-xl"
+                    />
+                    <textarea
+                      rows={3}
+                      value={activeBranchState.storyText}
+                      onChange={(e) => onUpdateBranchDirect({ storyText: e.target.value }, false)}
+                      className="w-full px-3 py-2 text-xs bg-white border border-blue-200 rounded-xl resize-none"
+                    />
+                    <div className="flex flex-wrap gap-2">
+                      <input
+                        ref={storyPhotoInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => handleSingleImageUpload(e, 'storyImageDataUrl')}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => storyPhotoInputRef.current?.click()}
+                        className="px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-xs font-bold cursor-pointer"
+                      >
+                        📸 Foto del local / equipo
+                      </button>
+                      <button
+                        type="button"
+                        disabled={Boolean(aiBusyLabel)}
+                        onClick={() =>
+                          handleMoldElementOrPage(
+                            'storySection',
+                            'Redacta una historia cercana y que inspire confianza sobre el dueño y su trabajo'
+                          )
+                        }
+                        className="flex-1 py-1.5 px-3 rounded-xl bg-violet-600 text-white text-xs font-bold cursor-pointer"
+                      >
+                        ✨ Redactar historia con IA
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Specific Controls for Contact Section */}
+                {selectedElement === 'contactSection' && (
+                  <div className="space-y-3">
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1">
-                        <MapPin className="w-3.5 h-3.5 text-slate-500" />
-                        Horario, dirección o zona de atención
+                        <MapPin className="w-3.5 h-3.5 text-slate-500" /> Horario o dirección
                       </label>
                       <input
                         type="text"
@@ -1673,178 +2047,94 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                         onChange={(e) =>
                           onUpdateBranchDirect({ addressOrHours: e.target.value }, false)
                         }
-                        placeholder="Ej: Lun–Sáb 9am–8pm · Av. Ejercito 420 / Delivery"
-                        className="w-full px-3 py-2 text-xs sm:text-sm font-medium bg-white border border-blue-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-400"
+                        placeholder="Ej: Lun–Sáb 9am–8pm · Av. Perú 340"
+                        className="w-full px-3 py-2 text-xs bg-white border border-blue-200 rounded-xl"
                       />
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">
-                        WhatsApp (+51)
+                        Medios de pago visibles
                       </label>
-                      <input
-                        type="tel"
-                        maxLength={11}
-                        value={activeBranchState.whatsappNumber}
-                        onChange={(e) =>
-                          onUpdateBranchDirect(
-                            { whatsappNumber: sanitizeWhatsappDigits(e.target.value) },
-                            false
-                          )
-                        }
-                        className="w-full px-3 py-2 text-xs sm:text-sm font-bold bg-white border border-blue-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-400"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {/* Visual Controls: Accent color (contrast safe) + Card/Text Size */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-blue-200/70">
-                  <div>
-                    <span className="block text-xs font-bold text-slate-700 mb-1.5">
-                      Color de botones y acentos
-                    </span>
-                    <div className="flex flex-wrap gap-2">
-                      {availableSwatches.map((sw) => (
-                        <button
-                          key={sw.id}
-                          type="button"
-                          onClick={() =>
-                            onUpdateBranchDirect(
-                              { buttonBgColor: sw.color, accentColor: sw.color },
-                              true
-                            )
-                          }
-                          title={sw.name}
-                          style={{ backgroundColor: sw.color }}
-                          className={`w-7 h-7 rounded-full border-2 transition cursor-pointer ${
-                            activeBranchState.buttonBgColor === sw.color
-                              ? 'border-slate-900 scale-110 ring-2 ring-blue-300'
-                              : 'border-white shadow-xs'
-                          }`}
-                        />
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <span className="block text-xs font-bold text-slate-700 mb-1.5">
-                      Tamaño de lectura
-                    </span>
-                    <div className="flex gap-1.5">
-                      {(
-                        [
-                          { id: 'compact', label: 'Compacto', font: 'sm' },
-                          { id: 'normal', label: 'Normal', font: 'md' },
-                          { id: 'large', label: 'Grande', font: 'lg' }
-                        ] as const
-                      ).map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() =>
-                            onUpdateBranchDirect(
-                              { cardSize: opt.id, fontSize: opt.font },
-                              true
-                            )
-                          }
-                          className={`flex-1 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
-                            activeBranchState.cardSize === opt.id
-                              ? 'bg-slate-900 text-white border-slate-900'
-                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Collapsible Advanced Layout Options (kept out of the way by default) */}
-            <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setShowAdvancedBlocks((p) => !p)}
-                className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
-              >
-                <span>Opciones de orden y bloques (opcional)</span>
-                {showAdvancedBlocks ? (
-                  <ChevronUp className="w-4 h-4 text-slate-500" />
-                ) : (
-                  <ChevronDown className="w-4 h-4 text-slate-500" />
-                )}
-              </button>
-
-              {showAdvancedBlocks && (
-                <div className="p-3 pt-0 space-y-2 border-t border-slate-100 animate-fadeIn">
-                  <div className="space-y-1.5 pt-2">
-                    {activeBranchState.sectionOrder.map((sec, idx) => {
-                      const isHidden = activeBranchState.hiddenSections.includes(sec)
-                      return (
-                        <div
-                          key={sec}
-                          className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-xs ${
-                            isHidden
-                              ? 'bg-slate-50 border-slate-200 opacity-65'
-                              : 'bg-slate-50/70 border-slate-200'
-                          }`}
-                        >
-                          <span className="font-semibold text-slate-700 truncate">
-                            {sectionLabels[sec]}
-                          </span>
-                          <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex flex-wrap gap-1.5">
+                        {DEFAULT_PAYMENT_OPTIONS.map((pm) => {
+                          const active = activeBranchState.paymentMethods.includes(pm)
+                          return (
                             <button
+                              key={pm}
                               type="button"
-                              disabled={idx === 0}
-                              onClick={() => handleMoveSection(sec, 'up')}
-                              className="p-1 rounded hover:bg-slate-200 disabled:opacity-30 cursor-pointer"
-                              title="Subir bloque"
-                            >
-                              <ArrowUp className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={idx === activeBranchState.sectionOrder.length - 1}
-                              onClick={() => handleMoveSection(sec, 'down')}
-                              className="p-1 rounded hover:bg-slate-200 disabled:opacity-30 cursor-pointer"
-                              title="Bajar bloque"
-                            >
-                              <ArrowDown className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleToggleSectionVisibility(sec)}
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-bold border cursor-pointer ${
-                                isHidden
-                                  ? 'bg-white text-slate-600 border-slate-300'
-                                  : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              onClick={() => {
+                                const next = active
+                                  ? activeBranchState.paymentMethods.filter((x) => x !== pm)
+                                  : [...activeBranchState.paymentMethods, pm]
+                                onUpdateBranchDirect({ paymentMethods: next }, true)
+                              }}
+                              className={`px-3 py-1 rounded-full text-xs font-bold border cursor-pointer ${
+                                active
+                                  ? 'bg-emerald-600 text-white border-emerald-700'
+                                  : 'bg-white text-slate-600 border-slate-300'
                               }`}
                             >
-                              {isHidden ? (
-                                <>
-                                  <EyeOff className="w-3 h-3" /> Oculto
-                                </>
-                              ) : (
-                                <>
-                                  <Eye className="w-3 h-3" /> Visible
-                                </>
-                              )}
+                              {active ? `✓ ${pm}` : pm}
                             </button>
-                          </div>
-                        </div>
-                      )
-                    })}
+                          )
+                        })}
+                      </div>
+                    </div>
                   </div>
-                </div>
-              )}
-            </div>
+                )}
+
+                {/* Promo Banner color */}
+                {selectedElement === 'promoBanner' && (
+                  <label className="p-2 rounded-xl bg-white border border-slate-200 flex items-center justify-between cursor-pointer">
+                    <span className="text-xs font-bold text-slate-700">Color de la franja</span>
+                    <input
+                      type="color"
+                      value={activeBranchState.promoBgColor}
+                      onChange={(e) =>
+                        onUpdateBranchDirect({ promoBgColor: e.target.value }, true)
+                      }
+                      className="w-7 h-7 rounded cursor-pointer border-0"
+                    />
+                  </label>
+                )}
+
+                {/* Testimonials */}
+                {selectedElement === 'testimonialsSection' && (
+                  <div className="space-y-2">
+                    {activeBranchState.testimonials.map((t, idx) => (
+                      <div key={t.id} className="p-2.5 rounded-xl bg-white border border-slate-200 space-y-1.5">
+                        <input
+                          type="text"
+                          value={t.author}
+                          onChange={(e) => {
+                            const copy = [...activeBranchState.testimonials]
+                            copy[idx] = { ...copy[idx], author: e.target.value }
+                            onUpdateBranchDirect({ testimonials: copy }, false)
+                          }}
+                          placeholder="Nombre del cliente"
+                          className="w-full px-2.5 py-1 text-xs font-bold bg-slate-50 border border-slate-200 rounded-lg"
+                        />
+                        <textarea
+                          rows={2}
+                          value={t.quote}
+                          onChange={(e) => {
+                            const copy = [...activeBranchState.testimonials]
+                            copy[idx] = { ...copy[idx], quote: e.target.value }
+                            onUpdateBranchDirect({ testimonials: copy }, false)
+                          }}
+                          className="w-full px-2.5 py-1 text-xs bg-slate-50 border border-slate-200 rounded-lg resize-none"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 
         {/* ============================================================
-            STAGE 4: COMPARAR VERSIONES EN EL ÁRBOL (SIN PERDER NADA)
+            STAGE 4: COMPARAR VERSIONES EN EL ÁRBOL
            ============================================================ */}
         {currentStep === 4 && (
           <div className="space-y-4 animate-fadeIn">
@@ -1854,7 +2144,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                   Compara dos versiones de tu web
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                  Usa el Árbol de Versiones de arriba para probar un estilo distinto con tus mismos {items.length} {tpl.terms.itemPlural}.
+                  La IA puede moldear una Rama Alternativa totalmente distinta manteniendo tus {items.length} {activeBranchState.itemPlural}.
                 </p>
               </div>
               {hasAlternativeBranch && (
@@ -1893,10 +2183,10 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                   </div>
                   <div>
                     <h3 className="text-sm font-extrabold text-orange-950">
-                      ¿Qué otro estilo te gustaría comparar con tu versión actual?
+                      ¿Qué enfoque alternativo quieres que moldee la IA?
                     </h3>
                     <p className="text-xs text-orange-900 mt-0.5 leading-relaxed">
-                      Elige una dirección y la IA creará una Rama Alternativa en el árbol manteniendo intactos tus productos y precios:
+                      Tu Rama Principal quedará intacta. Elige una dirección para crear una Rama Alternativa:
                     </p>
                   </div>
                 </div>
@@ -1904,23 +2194,23 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {[
                     {
-                      dir: 'elegante' as const,
-                      title: '✨ Elegante y confiable',
-                      sub: 'Limpio, sobrio y ordenado'
+                      dir: 'Elegante, sobria y con mucha confianza visual',
+                      title: '✨ Elegante y boutique',
+                      sub: 'Tipografía clásica y aire limpio'
                     },
                     {
-                      dir: 'promocional' as const,
-                      title: '🔥 Llamativo y directo',
-                      sub: 'Alto contraste y ofertas'
+                      dir: 'Oscura o de alto contraste, muy llamativa y enfocada en ofertas',
+                      title: '🔥 Impacto y ofertas',
+                      sub: 'Colores intensos y directa'
                     },
                     {
-                      dir: 'cercano' as const,
-                      title: '🤝 Cálido y tradicional',
-                      sub: 'Acogedor y familiar'
+                      dir: 'Cálida, artesanal, tonos tierra o pastel suaves y trato familiar',
+                      title: '🤝 Cálida y cercana',
+                      sub: 'Acogedora y tradicional'
                     }
                   ].map((opt) => (
                     <button
-                      key={opt.dir}
+                      key={opt.title}
                       type="button"
                       disabled={Boolean(aiBusyLabel)}
                       onClick={() => handleCreateAlternativeWithAI(opt.dir)}
@@ -1935,7 +2225,6 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
             ) : (
               <div className="space-y-3.5">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {/* Principal */}
                   <button
                     type="button"
                     onClick={() => onSwitchBranch('principal')}
@@ -1949,21 +2238,17 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                       <span className="text-[11px] font-extrabold uppercase tracking-wider text-violet-700">
                         Rama Principal
                       </span>
-                      <h3 className="text-sm font-extrabold text-slate-900">
-                        {STYLE_THEME_PRESETS[principalBranch.styleTheme].name}
-                      </h3>
-                      <p className="text-xs text-slate-600 line-clamp-2">
+                      <p className="text-xs font-bold text-slate-900 line-clamp-2">
                         &ldquo;{principalBranch.heroTitle}&rdquo;
                       </p>
                     </div>
                     <div className="mt-3 pt-2 border-t border-slate-200 text-xs font-bold">
                       <span className={activeBranch === 'principal' ? 'text-violet-700' : 'text-slate-500'}>
-                        {activeBranch === 'principal' ? '✓ Seleccionada' : 'Ver esta versión'}
+                        {activeBranch === 'principal' ? '✓ Activa' : 'Elegir esta'}
                       </span>
                     </div>
                   </button>
 
-                  {/* Alternativa */}
                   <button
                     type="button"
                     onClick={() => onSwitchBranch('alternativa')}
@@ -1977,27 +2262,40 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                       <span className="inline-flex items-center gap-1 text-[11px] font-extrabold uppercase tracking-wider text-orange-700">
                         <GitBranch className="w-3 h-3" /> Rama Alternativa
                       </span>
-                      <h3 className="text-sm font-extrabold text-orange-950">
-                        {STYLE_THEME_PRESETS[alternativeBranch.styleTheme].name}
-                      </h3>
-                      <p className="text-xs text-orange-900 line-clamp-2">
+                      <p className="text-xs font-bold text-orange-950 line-clamp-2">
                         &ldquo;{alternativeBranch.heroTitle}&rdquo;
                       </p>
                     </div>
                     <div className="mt-3 pt-2 border-t border-orange-200 text-xs font-bold">
                       <span className={activeBranch === 'alternativa' ? 'text-orange-800' : 'text-slate-500'}>
-                        {activeBranch === 'alternativa' ? '✓ Seleccionada' : 'Ver esta versión'}
+                        {activeBranch === 'alternativa' ? '✓ Activa' : 'Elegir esta'}
                       </span>
                     </div>
                   </button>
                 </div>
 
                 {branchAIReason && (
-                  <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/75 flex items-start gap-2.5">
-                    <Sparkles className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                    <p className="text-xs text-emerald-950 leading-relaxed">
-                      <strong>Por qué funciona esta alternativa:</strong> {branchAIReason}
-                    </p>
+                  <div className="p-3 rounded-xl border border-emerald-200 bg-emerald-50/75 text-xs text-emerald-950">
+                    <strong>Propuesta de la IA:</strong> {branchAIReason}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  disabled={Boolean(aiBusyLabel)}
+                  onClick={handleCompareBranchesWithAI}
+                  className="w-full py-2.5 px-4 rounded-xl bg-violet-50 hover:bg-violet-100 border border-violet-200 text-violet-900 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4 text-violet-600" />
+                  Preguntar a la IA cuál versión conviene más
+                </button>
+
+                {compareVerdict && (
+                  <div className="p-3.5 rounded-xl border border-violet-300 bg-violet-50/80 space-y-1 animate-fadeIn">
+                    <div className="text-xs font-extrabold text-violet-950">
+                      ✨ {compareVerdict.headline}
+                    </div>
+                    <p className="text-xs text-violet-900">{compareVerdict.reason}</p>
                   </div>
                 )}
 
@@ -2007,16 +2305,9 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                     onClick={onPromoteAlternativeToPrincipal}
                     className="w-full py-2.5 px-4 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-extrabold shadow-xs transition cursor-pointer"
                   >
-                    ✓ Me gusta más esta versión: convertirla en mi Principal
+                    ✓ Me gusta más esta: convertir en Rama Principal
                   </button>
                 )}
-
-                <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 flex items-center gap-2 text-xs text-slate-600">
-                  <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>
-                    También puedes hacer clic en cualquier estilo en el Árbol de Versiones superior para seguir afinándola.
-                  </span>
-                </div>
               </div>
             )}
           </div>
@@ -2032,11 +2323,10 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                 Revisión final y publicación
               </h1>
               <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                Comprueba que todo esté listo antes de compartir tu enlace con tus clientes.
+                Comprueba que tu enlace y datos estén listos para tus clientes.
               </p>
             </div>
 
-            {/* Dynamic Audit + 1-click AI Auto-fix */}
             <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
@@ -2087,7 +2377,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                         onClick={() => onGoToStep(check.fixStep!)}
                         className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-xs font-bold text-amber-900 hover:bg-amber-100 shrink-0 cursor-pointer"
                       >
-                        Ir a completar
+                        Completar
                       </button>
                     )}
                   </li>
@@ -2095,7 +2385,6 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
               </ul>
             </div>
 
-            {/* Domain Selector */}
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
@@ -2152,7 +2441,6 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
               </div>
             </div>
 
-            {/* Published Confirmation + Operational Tools */}
             {isPublished && (
               <div className="p-4 rounded-2xl border-2 border-emerald-400 bg-emerald-50/90 space-y-3 animate-fadeIn">
                 <div>
@@ -2161,9 +2449,6 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                   </h3>
                   <p className="text-xs text-emerald-800 font-semibold mt-0.5">
                     Dirección: <span className="underline font-extrabold">https://{fullDomain}</span>
-                  </p>
-                  <p className="text-xs text-emerald-700 mt-1">
-                    Prueba hacer clic en cualquier producto a la derecha para simular un pedido real por WhatsApp.
                   </p>
                 </div>
 
@@ -2193,7 +2478,6 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                   </button>
                 </div>
 
-                {/* AI Launch Message */}
                 <div className="pt-1 space-y-2">
                   <button
                     type="button"
@@ -2202,7 +2486,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                     className="w-full py-2 px-3 rounded-xl bg-white hover:bg-violet-50 border border-violet-300 text-violet-900 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Sparkles className="w-3.5 h-3.5 text-violet-600" />
-                    Crear mensaje de estreno para mis estados de WhatsApp con IA
+                    Crear mensaje de estreno para WhatsApp con IA
                   </button>
 
                   {aiLaunchMessage && (
@@ -2230,8 +2514,9 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
       {/* BOTTOM NAVIGATION BAR */}
       <div className="pt-5 mt-5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
         {currentStep === 1 ? (
-          <span className="text-xs text-slate-400 font-medium">
-            Paso 1 de 5 · Guardado automático
+          <span className="text-xs text-slate-400 font-medium flex items-center gap-1">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+            Sin listas prearmadas · Tú decides todo
           </span>
         ) : (
           <button
@@ -2251,13 +2536,11 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 font-extrabold text-xs shadow-xs transition cursor-pointer"
           >
             {currentStep === 1
-              ? 'Continuar a Catálogo'
+              ? 'Ir a Tus Productos'
               : currentStep === 2
-              ? 'Ir a Edición Directa'
+              ? 'Ir a Diseño Libre'
               : currentStep === 3
-              ? hasAlternativeBranch
-                ? 'Comparar versiones'
-                : 'Revisar o comparar'
+              ? 'Comparar o revisar'
               : 'Ir a Publicar'}
             <ArrowRight className="w-4 h-4" />
           </button>
