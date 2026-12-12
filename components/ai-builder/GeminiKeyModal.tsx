@@ -44,7 +44,10 @@ export const GeminiKeyModal: React.FC<GeminiKeyModalProps> = ({
 
     if (result.ok) {
       saveGeminiApiKey(trimmed)
-      setStatusMsg({ ok: true, text: '¡Conectado con Gemini IA correctamente!' })
+      setStatusMsg({
+        ok: true,
+        text: `¡Conectado con Gemini${result.model ? ` (${result.model})` : ''} correctamente!`
+      })
       onSaved()
       setTimeout(() => {
         onClose()

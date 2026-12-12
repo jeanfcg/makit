@@ -9,8 +9,20 @@ import {
 import { RUBRO_TEMPLATES } from '@/components/ai-builder/rubroConfig'
 
 const GEMINI_KEY_STORAGE = 'makit_gemini_api_key'
-const GEMINI_MODEL = 'gemini-2.5-flash'
-const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`
+const GEMINI_MODEL_STORAGE = 'makit_gemini_model'
+const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta'
+
+const PREFERRED_MODELS = [
+  'models/gemini-2.5-flash',
+  'models/gemini-2.5-flash-lite',
+  'models/gemini-2.0-flash',
+  'models/gemini-2.0-flash-lite',
+  'models/gemini-flash-latest',
+  'models/gemini-1.5-flash',
+  'models/gemini-1.5-flash-latest',
+  'models/gemini-2.5-pro',
+  'models/gemini-1.5-pro'
+]
 
 export class GeminiNotConfiguredError extends Error {
   constructor() {
@@ -42,6 +54,7 @@ export function saveGeminiApiKey(key: string): void {
   if (typeof window === 'undefined') return
   const trimmed = key.trim()
   try {
+    window.localStorage.removeItem(GEMINI_MODEL_STORAGE)
     if (!trimmed) {
       window.localStorage.removeItem(GEMINI_KEY_STORAGE)
     } else {
@@ -50,6 +63,89 @@ export function saveGeminiApiKey(key: string): void {
   } catch {
     // ignore storage errors
   }
+}
+
+function getCachedModel(): string {
+  if (typeof window === 'undefined') return ''
+  try {
+    return (window.localStorage.getItem(GEMINI_MODEL_STORAGE) || '').trim()
+  } catch {
+    return ''
+  }
+}
+
+function setCachedModel(modelName: string): void {
+  if (typeof window === 'undefined') return
+  try {
+    if (!modelName) {
+      window.localStorage.removeItem(GEMINI_MODEL_STORAGE)
+    } else {
+      window.localStorage.setItem(GEMINI_MODEL_STORAGE, modelName)
+    }
+  } catch {
+    // ignore
+  }
+}
+
+interface ListedModel {
+  name?: string
+  supportedGenerationMethods?: string[]
+}
+
+async function discoverCandidateModels(apiKey: string): Promise<string[]> {
+  const res = await fetch(
+    `${GEMINI_API_BASE}/models?key=${encodeURIComponent(apiKey)}`,
+    { method: 'GET' }
+  )
+
+  if (!res.ok) {
+    const errJson = await res.json().catch(() => null)
+    const apiMsg = errJson?.error?.message || ''
+    if (res.status === 400 || res.status === 401 || res.status === 403) {
+      throw new Error(
+        apiMsg || 'La API Key de Gemini es inválida o no tiene permisos activos.'
+      )
+    }
+    throw new Error(`No se pudo consultar los modelos disponibles (código ${res.status}).`)
+  }
+
+  const data = (await res.json()) as { models?: ListedModel[] }
+  const models = Array.isArray(data.models) ? data.models : []
+
+  const usable = models
+    .filter((m) => {
+      const name = (m.name || '').toLowerCase()
+      const methods = m.supportedGenerationMethods || []
+      if (!name.startsWith('models/gemini')) return false
+      if (!methods.includes('generateContent')) return false
+      if (
+        name.includes('tts') ||
+        name.includes('audio') ||
+        name.includes('imagen') ||
+        name.includes('image') ||
+        name.includes('embedding') ||
+        name.includes('robotics') ||
+        name.includes('computer-use') ||
+        name.includes('thinking')
+      ) {
+        return false
+      }
+      return true
+    })
+    .map((m) => m.name as string)
+
+  const ordered: string[] = []
+  for (const pref of PREFERRED_MODELS) {
+    if (usable.includes(pref)) ordered.push(pref)
+  }
+  for (const name of usable) {
+    if (!ordered.includes(name) && name.includes('flash')) ordered.push(name)
+  }
+  for (const name of usable) {
+    if (!ordered.includes(name)) ordered.push(name)
+  }
+
+  return ordered.length > 0 ? ordered : PREFERRED_MODELS
 }
 
 interface GeminiPart {
@@ -67,6 +163,24 @@ function extractJsonFromText<T>(rawText: string): T {
     .replace(/```\s*$/i, '')
     .trim()
   return JSON.parse(cleaned) as T
+}
+
+async function postGenerateContent(
+  apiKey: string,
+  modelName: string,
+  body: Record<string, unknown>
+): Promise<Response> {
+  const normalized = modelName.startsWith('models/') ? modelName : `models/${modelName}`
+  return fetch(
+    `${GEMINI_API_BASE}/${normalized}:generateContent?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(body)
+    }
+  )
 }
 
 async function callGeminiJSON<T>(params: {
@@ -94,58 +208,82 @@ async function callGeminiJSON<T>(params: {
     }
   }
 
-  const response = await fetch(GEMINI_ENDPOINT, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': apiKey
+  const requestBody: Record<string, unknown> = {
+    systemInstruction: {
+      parts: [{ text: params.systemInstruction }]
     },
-    body: JSON.stringify({
-      systemInstruction: {
-        parts: [{ text: params.systemInstruction }]
-      },
-      contents: [
-        {
-          role: 'user',
-          parts
-        }
-      ],
-      generationConfig: {
-        temperature: params.temperature ?? 0.75,
-        responseMimeType: 'application/json'
+    contents: [
+      {
+        role: 'user',
+        parts
       }
-    })
-  })
-
-  if (!response.ok) {
-    const errBody = await response.text().catch(() => '')
-    if (response.status === 400 || response.status === 401 || response.status === 403) {
-      throw new Error('Tu API Key de Gemini parece inválida o sin permisos. Revísala en "Configurar IA".')
+    ],
+    generationConfig: {
+      temperature: params.temperature ?? 0.75,
+      responseMimeType: 'application/json'
     }
-    throw new Error(`Error al conectar con Gemini (${response.status}): ${errBody.slice(0, 140)}`)
   }
 
-  const data = await response.json()
-  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text
-  if (!text) {
-    throw new Error('Gemini no devolvió contenido utilizable. Intenta de nuevo.')
+  const cached = getCachedModel()
+  let candidates = cached ? [cached] : await discoverCandidateModels(apiKey)
+
+  let lastResponse: Response | null = null
+  for (let i = 0; i < candidates.length; i++) {
+    const modelName = candidates[i]
+    const res = await postGenerateContent(apiKey, modelName, requestBody)
+
+    if (res.ok) {
+      setCachedModel(modelName)
+      const data = await res.json()
+      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text
+      if (!text) {
+        throw new Error('Gemini no devolvió contenido utilizable. Intenta de nuevo.')
+      }
+      return extractJsonFromText<T>(text)
+    }
+
+    lastResponse = res
+    // If cached model returned 404, refresh candidate list from API once
+    if (res.status === 404 && cached && i === 0) {
+      setCachedModel('')
+      const discovered = await discoverCandidateModels(apiKey)
+      candidates = discovered.filter((m) => m !== modelName)
+      i = -1
+      continue
+    }
+
+    if (res.status === 400 || res.status === 401 || res.status === 403) {
+      const errJson = await res.json().catch(() => null)
+      const msg = errJson?.error?.message || ''
+      throw new Error(
+        msg || 'Tu API Key de Gemini parece inválida o sin permisos. Revísala en "Conectar Gemini IA".'
+      )
+    }
+
+    if (res.status !== 404) {
+      break
+    }
   }
 
-  return extractJsonFromText<T>(text)
+  const errJson = lastResponse ? await lastResponse.json().catch(() => null) : null
+  const errDetail = errJson?.error?.message || `código ${lastResponse?.status ?? 'desconocido'}`
+  throw new Error(`No se pudo generar con Gemini (${errDetail}).`)
 }
 
-export async function testGeminiConnection(candidateKey?: string): Promise<{ ok: boolean; error?: string }> {
+export async function testGeminiConnection(
+  candidateKey?: string
+): Promise<{ ok: boolean; model?: string; error?: string }> {
   const apiKey = (candidateKey ?? getGeminiApiKey()).trim()
   if (!apiKey) return { ok: false, error: 'Ingresa una API Key primero.' }
 
   try {
-    const res = await fetch(GEMINI_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey
-      },
-      body: JSON.stringify({
+    setCachedModel('')
+    const candidates = await discoverCandidateModels(apiKey)
+
+    let lastStatus = 0
+    let lastDetail = ''
+    for (const modelName of candidates.slice(0, 4)) {
+      const res = await postGenerateContent(apiKey, modelName, {
         contents: [{ role: 'user', parts: [{ text: 'Responde únicamente {"ok":true}' }] }],
         generationConfig: {
           temperature: 0,
@@ -153,12 +291,28 @@ export async function testGeminiConnection(candidateKey?: string): Promise<{ ok:
           maxOutputTokens: 30
         }
       })
-    })
 
-    if (!res.ok) {
-      return { ok: false, error: `No se pudo validar la clave (código ${res.status}).` }
+      if (res.ok) {
+        setCachedModel(modelName)
+        return { ok: true, model: modelName.replace('models/', '') }
+      }
+
+      lastStatus = res.status
+      const errJson = await res.json().catch(() => null)
+      lastDetail = errJson?.error?.message || ''
+
+      if (res.status === 400 || res.status === 401 || res.status === 403) {
+        return {
+          ok: false,
+          error: lastDetail || `API Key inválida o sin permisos (código ${res.status}).`
+        }
+      }
     }
-    return { ok: true }
+
+    return {
+      ok: false,
+      error: `No se pudo validar la clave (código ${lastStatus}${lastDetail ? `: ${lastDetail}` : ''}).`
+    }
   } catch (err) {
     return {
       ok: false,
