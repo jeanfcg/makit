@@ -1,4 +1,65 @@
-import { BranchSiteState, BusinessType, CatalogItem, StyleTheme } from './types'
+import { BranchSiteState, BusinessType, CatalogItem, PersonalityTone, StyleTheme } from './types'
+
+export const PERSONALITY_OPTIONS: {
+  id: PersonalityTone
+  label: string
+  emoji: string
+  hint: string
+  recommendedTheme: StyleTheme
+}[] = [
+  {
+    id: 'cercano',
+    label: 'Cálido y cercano',
+    emoji: '🤝',
+    hint: 'Amigable, de barrio y con trato familiar',
+    recommendedTheme: 'rustico'
+  },
+  {
+    id: 'moderno',
+    label: 'Fresco y ordenado',
+    emoji: '✨',
+    hint: 'Limpio, profesional y fácil de leer',
+    recommendedTheme: 'moderno'
+  },
+  {
+    id: 'promocional',
+    label: 'Llamativo y directo',
+    emoji: '🔥',
+    hint: 'Enfocado en ofertas, combos y pedidos rápidos',
+    recommendedTheme: 'urbano'
+  },
+  {
+    id: 'tradicional',
+    label: 'Artesanal y confiable',
+    emoji: '🏺',
+    hint: 'Hecho con cuidado, calidad y tradición',
+    recommendedTheme: 'rustico'
+  }
+]
+
+export const QUICK_NICHE_CHIPS: Record<BusinessType, string[]> = {
+  restaurante: [
+    'Cevichería y mariscos',
+    'Menú criollo del día',
+    'Pollería y parrillas',
+    'Cafetería y pastelería',
+    'Juguería y desayunos'
+  ],
+  tienda: [
+    'Ropa y confección',
+    'Artesanías y regalos',
+    'Bodega / minimarket',
+    'Calzado y accesorios',
+    'Productos naturales'
+  ],
+  servicios: [
+    'Servicio técnico a domicilio',
+    'Barbería / belleza',
+    'Asesoría y clases',
+    'Limpieza y mantenimiento',
+    'Diseño / estampados'
+  ]
+}
 
 export interface RubroTemplate {
   id: BusinessType
@@ -463,8 +524,12 @@ export function createBranchFromRubro(
   const theme = STYLE_THEME_PRESETS[styleTheme]
   return {
     businessName: tpl.defaultBusinessName,
+    businessConcept: '',
+    personalityTone: 'cercano',
     slogan: tpl.defaultSlogan,
     whatsappNumber: tpl.defaultWhatsapp,
+    addressOrHours: '',
+    logoDataUrl: undefined,
     styleTheme,
     heroTitle: tpl.defaultHeroTitle,
     heroSubtitle: tpl.defaultSlogan,

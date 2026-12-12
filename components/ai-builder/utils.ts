@@ -47,6 +47,20 @@ export function roundSuggestedPrice(rawValue: number): number {
   return Math.ceil(rawValue * 2) / 2
 }
 
+/**
+ * Computes WCAG-friendly readable text color (#0f172a or #ffffff) for any hex background.
+ */
+export function getContrastTextColor(hexColor: string): '#0f172a' | '#ffffff' {
+  const hex = (hexColor || '').replace('#', '').trim()
+  if (!/^[0-9a-fA-F]{6}$/.test(hex)) return '#ffffff'
+  const r = parseInt(hex.slice(0, 2), 16)
+  const g = parseInt(hex.slice(2, 4), 16)
+  const b = parseInt(hex.slice(4, 6), 16)
+  // Relative luminance approximation
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255
+  return luminance > 0.6 ? '#0f172a' : '#ffffff'
+}
+
 export async function resizeImageFileToDataUrl(
   file: File,
   maxDim = 640,
@@ -181,9 +195,11 @@ export function computeDynamicAudit(
   ).length
 
   const hasName = branch.businessName.trim().length > 0
+  const hasSlogan = branch.slogan.trim().length > 0
   const waDigits = sanitizeWhatsappDigits(branch.whatsappNumber)
   const hasValidWa = waDigits.length === 9
   const hasFeatured = branch.items.some((i) => i.isFeatured)
+  const missingDescriptions = branch.items.some((i) => !i.description.trim())
 
   return [
     {
@@ -191,12 +207,13 @@ export function computeDynamicAudit(
       label: `${completeItems} de ${totalItems} ${tpl.terms.itemPlural} con foto, precio y descripción`,
       detail:
         totalItems === 0
-          ? `Agrega al menos 1 ${tpl.terms.itemSingular} en el Paso 3.`
+          ? `Agrega al menos 1 ${tpl.terms.itemSingular} en Catálogo.`
           : completeItems === totalItems
           ? 'Todos tus ítems están listos para mostrar al cliente.'
-          : 'Algunos ítems aún necesitan precio, foto o descripción.',
+          : 'Algunos ítems aún necesitan precio o descripción.',
       ok: totalItems > 0 && completeItems === totalItems,
-      fixStep: 3
+      fixStep: 2,
+      canAutoFixWithAI: totalItems > 0 && missingDescriptions
     },
     {
       id: 'responsive-ready',
@@ -211,7 +228,7 @@ export function computeDynamicAudit(
         : 'Número de WhatsApp incompleto (se necesitan 9 dígitos)',
       detail: hasValidWa
         ? 'Cada tarjeta genera mensajes listos para enviar con cantidad y detalle.'
-        : 'Completa los 9 dígitos de tu celular en el Paso 1 para recibir pedidos reales.',
+        : 'Completa los 9 dígitos de tu celular en Tu Negocio para recibir pedidos reales.',
       ok: hasValidWa,
       fixStep: 1
     },
@@ -219,12 +236,15 @@ export function computeDynamicAudit(
       id: 'identity-featured',
       label: hasName
         ? `Identidad lista: "${branch.businessName}"${hasFeatured ? ' · con destacados arriba' : ''}`
-        : 'Falta escribir el nombre de tu negocio en Paso 1',
-      detail: hasFeatured
+        : 'Falta escribir el nombre de tu negocio',
+      detail: !hasSlogan
+        ? 'Te falta una frase corta de bienvenida; la IA puede crearla en 1 clic.'
+        : hasFeatured
         ? 'Tus productos destacados aparecen primero para vender más rápido.'
-        : 'Tip: marca al menos 1 producto como destacado en el Paso 3.',
-      ok: hasName,
-      fixStep: hasName ? 3 : 1
+        : 'Tip: marca al menos 1 producto como destacado en Catálogo o tocando su tarjeta.',
+      ok: hasName && hasSlogan,
+      fixStep: hasName ? 2 : 1,
+      canAutoFixWithAI: !hasSlogan
     }
   ]
 }

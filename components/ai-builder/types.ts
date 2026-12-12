@@ -1,8 +1,10 @@
-export type StepNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7
+export type StepNumber = 1 | 2 | 3 | 4 | 5
 
 export type BusinessType = 'restaurante' | 'tienda' | 'servicios'
 
 export type StyleTheme = 'moderno' | 'rustico' | 'urbano'
+
+export type PersonalityTone = 'cercano' | 'tradicional' | 'moderno' | 'promocional'
 
 export type ActiveBranch = 'principal' | 'alternativa'
 
@@ -36,8 +38,12 @@ export interface CatalogItem {
 
 export interface BranchSiteState {
   businessName: string
+  businessConcept: string // Plain-language description of what the business sells/does
+  personalityTone: PersonalityTone
   slogan: string
   whatsappNumber: string // 9 digits without +51
+  addressOrHours: string // Optional short location/schedule shown in contact section
+  logoDataUrl?: string // Optional uploaded business logo
   styleTheme: StyleTheme
   heroTitle: string
   heroSubtitle: string
@@ -77,4 +83,5 @@ export interface AuditCheck {
   detail: string
   ok: boolean
   fixStep?: StepNumber
+  canAutoFixWithAI?: boolean
 }

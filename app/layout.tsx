@@ -5,7 +5,7 @@ import { GazeTrackerProvider } from '@/components/gaze/GazeTrackerProvider'
 export const metadata: Metadata = {
   title: 'Makit - Creador de Sitios Web con IA',
   description:
-    'Plataforma asistida por IA para microemprendedores. Creación interactiva en 7 pasos con manipulación directa y ramificación de versiones.'
+    'Plataforma guiada por IA para pequeños comerciantes. Creación visual sin prompts con manipulación directa y árbol de versiones.'
 }
 
 export const viewport: Viewport = {

@@ -24,12 +24,13 @@ import {
   buildCatalogWhatsAppBroadcast,
   slugifyBusinessName
 } from './utils'
+import { hasGeminiApiKey } from '@/lib/geminiService'
 import { TopVersionGraph } from './TopVersionGraph'
-import { LeftVersionPanel } from './LeftVersionPanel'
 import { CenterWizardPanel } from './CenterWizardPanel'
 import { RightLivePreview } from './RightLivePreview'
 import { PrintCatalogModal } from './PrintCatalogModal'
-import { RotateCcw, Sparkles } from 'lucide-react'
+import { GeminiKeyModal } from './GeminiKeyModal'
+import { Eye, KeyRound, RotateCcw, Sparkles, Wand2 } from 'lucide-react'
 
 const STORAGE_KEY = 'makit_project_state_v2'
 
@@ -37,11 +38,13 @@ function createInitialProjectState(): ProjectState {
   const baseBranch = {
     ...createBranchFromRubro('restaurante', 'moderno'),
     businessName: '',
+    businessConcept: '',
     slogan: '',
-    whatsappNumber: ''
+    whatsappNumber: '',
+    addressOrHours: ''
   }
   return {
-    version: 2,
+    version: 3,
     currentStep: 1,
     businessType: null,
     activeBranch: 'principal',
@@ -50,7 +53,7 @@ function createInitialProjectState(): ProjectState {
       principal: baseBranch,
       alternativa: null
     },
-    domainExtension: '.pe',
+    domainExtension: '.mak-it.app',
     customSlug: 'mi-negocio',
     isPublished: false
   }
@@ -65,6 +68,20 @@ function cloneBranch(branch: BranchSiteState): BranchSiteState {
   }
 }
 
+function normalizeLoadedBranch(raw: Partial<BranchSiteState>): BranchSiteState {
+  const base = createBranchFromRubro('restaurante', raw.styleTheme || 'moderno')
+  return {
+    ...base,
+    ...raw,
+    businessConcept: raw.businessConcept ?? '',
+    personalityTone: raw.personalityTone ?? 'cercano',
+    addressOrHours: raw.addressOrHours ?? '',
+    sectionOrder: Array.isArray(raw.sectionOrder) ? [...raw.sectionOrder] : base.sectionOrder,
+    hiddenSections: Array.isArray(raw.hiddenSections) ? [...raw.hiddenSections] : [],
+    items: Array.isArray(raw.items) ? raw.items.map((i) => ({ ...i })) : base.items
+  }
+}
+
 export const AIBuilderApp: React.FC = () => {
   const [project, setProject] = useState<ProjectState>(createInitialProjectState)
   const [isHydrated, setIsHydrated] = useState(false)
@@ -76,6 +93,9 @@ export const AIBuilderApp: React.FC = () => {
   const [selectedElement, setSelectedElement] = useState<SelectedElementKey | null>(null)
   const [compareLayout, setCompareLayout] = useState<'split' | 'single'>('split')
   const [showPrintModal, setShowPrintModal] = useState(false)
+  const [showKeyModal, setShowKeyModal] = useState(false)
+  const [hasAIKey, setHasAIKey] = useState(false)
+  const [mobileTab, setMobileTab] = useState<'companion' | 'preview'>('companion')
   const [toastMessage, setToastMessage] = useState<string | null>(null)
 
   // Real Undo / Redo stacks for active branch edits
@@ -96,17 +116,53 @@ export const AIBuilderApp: React.FC = () => {
     return () => clearTimeout(t)
   }, [toastMessage])
 
-  // Load saved state from localStorage on mount (SSR-safe)
+  // Check Gemini API key presence on mount
+  useEffect(() => {
+    setHasAIKey(hasGeminiApiKey())
+  }, [])
+
+  // Load saved state from localStorage on mount (SSR-safe, migrates v2 -> v3)
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(STORAGE_KEY)
       if (saved) {
-        const parsed = JSON.parse(saved) as ProjectState
-        if (parsed && parsed.version === 2 && parsed.branches?.principal) {
-          setProject(parsed)
-          if (parsed.currentStep === 7 && parsed.isPublished) {
+        const parsed = JSON.parse(saved) as Partial<ProjectState> & { currentStep?: number }
+        if (parsed && parsed.branches?.principal) {
+          const rawStep = Number(parsed.currentStep) || 1
+          const mappedStep: StepNumber =
+            parsed.version === 3
+              ? (Math.min(5, Math.max(1, rawStep)) as StepNumber)
+              : rawStep <= 1
+              ? 1
+              : rawStep <= 3
+              ? 2
+              : rawStep === 4
+              ? 3
+              : rawStep <= 6
+              ? 4
+              : 5
+
+          setProject({
+            version: 3,
+            currentStep: mappedStep,
+            businessType: parsed.businessType ?? null,
+            activeBranch: parsed.activeBranch === 'alternativa' ? 'alternativa' : 'principal',
+            hasAlternativeBranch: Boolean(parsed.hasAlternativeBranch && parsed.branches.alternativa),
+            branches: {
+              principal: normalizeLoadedBranch(parsed.branches.principal),
+              alternativa: parsed.branches.alternativa
+                ? normalizeLoadedBranch(parsed.branches.alternativa)
+                : null
+            },
+            domainExtension: parsed.domainExtension === '.pe' ? '.pe' : '.mak-it.app',
+            customSlug: parsed.customSlug || 'mi-negocio',
+            isPublished: Boolean(parsed.isPublished),
+            publishedAt: parsed.publishedAt
+          })
+
+          if (mappedStep === 5 && parsed.isPublished) {
             setPreviewMode('customer')
-          } else if (parsed.currentStep === 4) {
+          } else {
             setPreviewMode('edit')
           }
         }
@@ -249,7 +305,7 @@ export const AIBuilderApp: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [handleUndo, handleRedo, undoStack.length, redoStack.length])
 
-  // Step 1: Select business type -> adapt all UI, preview, starter catalog & defaults
+  // Step 1: Select business type
   const handleSelectBusinessType = (type: BusinessType) => {
     setUndoStack([])
     setRedoStack([])
@@ -258,15 +314,18 @@ export const AIBuilderApp: React.FC = () => {
       const freshPrincipal = createBranchFromRubro(type, prev.branches.principal.styleTheme)
       const wasUnselected = prev.businessType === null
       const preservedName = wasUnselected && prev.branches.principal.businessName.trim()
-      const preservedSlogan = wasUnselected && prev.branches.principal.slogan.trim()
+      const preservedConcept = wasUnselected && prev.branches.principal.businessConcept.trim()
       const preservedWa = wasUnselected && prev.branches.principal.whatsappNumber.trim()
+      const preservedHours = wasUnselected && prev.branches.principal.addressOrHours.trim()
 
       const mergedPrincipal: BranchSiteState = {
         ...freshPrincipal,
         businessName: preservedName || freshPrincipal.businessName,
-        slogan: preservedSlogan || freshPrincipal.slogan,
-        heroSubtitle: preservedSlogan || freshPrincipal.heroSubtitle,
-        whatsappNumber: preservedWa || freshPrincipal.whatsappNumber
+        businessConcept: preservedConcept || '',
+        personalityTone: prev.branches.principal.personalityTone || 'cercano',
+        whatsappNumber: preservedWa || freshPrincipal.whatsappNumber,
+        addressOrHours: preservedHours || '',
+        logoDataUrl: prev.branches.principal.logoDataUrl
       }
 
       return {
@@ -282,18 +341,23 @@ export const AIBuilderApp: React.FC = () => {
         isPublished: false
       }
     })
-    showToast(`✨ Plantilla de ${RUBRO_TEMPLATES[type].shortLabel} lista para editar`)
+    showToast(`✨ Base de ${RUBRO_TEMPLATES[type].shortLabel} lista`)
   }
 
-  const handleRestoreRubroDefaults = () => {
-    const type: BusinessType = project.businessType || 'restaurante'
-    const fresh = createBranchFromRubro(type, activeBranchState.styleTheme)
-    updateActiveBranchState(() => fresh, { recordUndo: true })
-    setSlugEditedManually(false)
-    showToast(`🔄 Ejemplos de ${RUBRO_TEMPLATES[type].shortLabel} restaurados`)
+  const handleApplyAIGeneratedSite = (
+    updates: Partial<BranchSiteState>,
+    generatedItems?: CatalogItem[]
+  ) => {
+    updateActiveBranchState(
+      (prev) => ({
+        ...prev,
+        ...updates,
+        items: generatedItems && generatedItems.length > 0 ? generatedItems : prev.items
+      }),
+      { recordUndo: true, pulseTarget: 'heroTitle' }
+    )
   }
 
-  // Step 2 & 5: Style selection
   const handleSelectStyleTheme = (themeId: StyleTheme) => {
     updateActiveBranchState((prev) => applyThemeToBranch(prev, themeId), {
       recordUndo: true,
@@ -302,40 +366,49 @@ export const AIBuilderApp: React.FC = () => {
     showToast(`🎨 Estilo "${STYLE_THEME_PRESETS[themeId].name}" aplicado`)
   }
 
-  // Step 3: Catalog CRUD
-  const handleAddCatalogItem = () => {
+  // Catalog CRUD
+  const handleAddCatalogItem = (prefill?: Partial<CatalogItem>) => {
     const type: BusinessType = project.businessType || 'restaurante'
     const tpl = RUBRO_TEMPLATES[type]
     const nextIdx = activeBranchState.items.length + 1
     const defaultImg = tpl.galleryOptions[0]?.image || 'illustration:lomo-saltado'
 
     const newItem: CatalogItem = {
-      id: `item-${Date.now().toString(36)}`,
-      name: `Nuevo ${tpl.terms.itemSingular} ${nextIdx}`,
-      price: 25,
+      id: `item-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      name: prefill?.name || `Nuevo ${tpl.terms.itemSingular} ${nextIdx}`,
+      price: prefill?.price ?? 25,
       wholesalePrice: type === 'tienda' ? 20 : null,
       wholesaleLabel: type === 'tienda' ? 'x docena' : '',
-      description: `Descripción breve de tu ${tpl.terms.itemSingular}. Edita este texto a tu gusto.`,
-      image: defaultImg,
-      category: tpl.defaultCategories[0] || 'Clásicos',
-      isFeatured: false
+      description:
+        prefill?.description ||
+        `Descripción breve de tu ${tpl.terms.itemSingular}.`,
+      image: prefill?.image || defaultImg,
+      category: prefill?.category || tpl.defaultCategories[0] || 'Clásicos',
+      isFeatured: Boolean(prefill?.isFeatured)
     }
 
     updateActiveBranchState(
       (prev) => ({ ...prev, items: [...prev.items, newItem] }),
-      { recordUndo: true }
+      { recordUndo: true, pulseTarget: `item:${newItem.id}` }
     )
     showToast(`➕ ${tpl.terms.itemSingular} agregado`)
   }
 
-  const handleUpdateCatalogItem = (index: number, updates: Partial<CatalogItem>) => {
-    updateActiveBranchState((prev) => {
-      const nextItems = [...prev.items]
-      if (nextItems[index]) {
-        nextItems[index] = { ...nextItems[index], ...updates }
-      }
-      return { ...prev, items: nextItems }
-    })
+  const handleUpdateCatalogItem = (
+    index: number,
+    updates: Partial<CatalogItem>,
+    recordUndo = false
+  ) => {
+    updateActiveBranchState(
+      (prev) => {
+        const nextItems = [...prev.items]
+        if (nextItems[index]) {
+          nextItems[index] = { ...nextItems[index], ...updates }
+        }
+        return { ...prev, items: nextItems }
+      },
+      { recordUndo }
+    )
   }
 
   const handleDeleteCatalogItem = (index: number) => {
@@ -363,7 +436,6 @@ export const AIBuilderApp: React.FC = () => {
     )
   }
 
-  // Step 4: Direct manipulation
   const handleDirectUpdate = (
     updates: Partial<BranchSiteState>,
     target?: SelectedElementKey,
@@ -393,77 +465,72 @@ export const AIBuilderApp: React.FC = () => {
       }),
       { recordUndo: true, pulseTarget: `item:${itemId}` }
     )
-    showToast('⭐ Destacado actualizado (ordenado primero en la vista)')
+    showToast('⭐ Destacado actualizado')
   }
 
-  // Step 5: Open Alternative (Orange) Branch cloning ALL real data from Principal
-  const handleOpenAlternativeBranch = () => {
-    if (!project.businessType) {
-      const base = createBranchFromRubro('restaurante', 'moderno')
-      const altTheme: StyleTheme = 'rustico'
-      const altClone = applyThemeToBranch(cloneBranch(base), altTheme)
+  // Selecting directly on the right preview syncs to Step 3 (Edición Directa + Guía IA)
+  const handleSelectPreviewElement = (el: SelectedElementKey | null) => {
+    setSelectedElement(el)
+    if (el !== null && project.currentStep < 3) {
       setProject((prev) => ({
         ...prev,
-        businessType: 'restaurante',
-        currentStep: 5,
-        hasAlternativeBranch: true,
-        activeBranch: 'alternativa',
-        branches: {
-          principal: base,
-          alternativa: altClone
-        }
+        businessType: prev.businessType || 'restaurante',
+        currentStep: 3
       }))
-      showToast('🟠 Rama Naranja creada clonando todos tus datos')
-      return
-    }
-
-    if (!project.hasAlternativeBranch || !project.branches.alternativa) {
-      const principalSnapshot = cloneBranch(project.branches.principal)
-      const altDefaultTheme: StyleTheme =
-        principalSnapshot.styleTheme === 'rustico' ? 'moderno' : 'rustico'
-      const clonedAlt = applyThemeToBranch(principalSnapshot, altDefaultTheme)
-
-      setUndoStack([])
-      setRedoStack([])
-      setProject((prev) => ({
-        ...prev,
-        currentStep: 5,
-        hasAlternativeBranch: true,
-        activeBranch: 'alternativa',
-        branches: {
-          ...prev.branches,
-          alternativa: clonedAlt
-        }
-      }))
-      showToast('🟠 Rama Naranja creada con copia intacta de tus productos, fotos y precios')
-    } else {
-      setProject((prev) => ({
-        ...prev,
-        currentStep: 5,
-        activeBranch: 'alternativa'
-      }))
-      showToast('🟠 Estás en la Rama Naranja')
     }
   }
 
-  const handleSyncPrincipalCatalogToAlt = () => {
-    if (!project.branches.alternativa) return
+  // Version Tree Branching
+  const handleOpenAlternativeBranch = (
+    customUpdates?: Partial<BranchSiteState>,
+    reason?: string
+  ) => {
+    const principalSnapshot = cloneBranch(project.branches.principal)
+    const fallbackTheme: StyleTheme =
+      principalSnapshot.styleTheme === 'rustico' ? 'moderno' : 'rustico'
+    const baseAlt = applyThemeToBranch(
+      principalSnapshot,
+      customUpdates?.styleTheme || fallbackTheme
+    )
+
+    const mergedAlt: BranchSiteState = {
+      ...baseAlt,
+      ...customUpdates,
+      items: principalSnapshot.items.map((i) => ({ ...i }))
+    }
+
+    setUndoStack([])
+    setRedoStack([])
     setProject((prev) => ({
       ...prev,
+      businessType: prev.businessType || 'restaurante',
+      currentStep: 4,
+      hasAlternativeBranch: true,
+      activeBranch: 'alternativa',
       branches: {
         ...prev.branches,
-        alternativa: prev.branches.alternativa
-          ? {
-              ...prev.branches.alternativa,
-              businessName: prev.branches.principal.businessName,
-              slogan: prev.branches.principal.slogan,
-              whatsappNumber: prev.branches.principal.whatsappNumber,
-              items: prev.branches.principal.items.map((i) => ({ ...i }))
-            }
-          : null
+        alternativa: mergedAlt
       }
     }))
-    showToast('✓ Productos y datos actualizados desde la Rama Principal')
+    showToast(reason ? '🌿 Rama Alternativa creada con IA' : '🌿 Rama Alternativa abierta en el árbol')
+  }
+
+  const handlePromoteAlternativeToPrincipal = () => {
+    if (!project.branches.alternativa) return
+    const winningAlt = cloneBranch(project.branches.alternativa)
+    const previousPrincipal = cloneBranch(project.branches.principal)
+
+    setUndoStack([])
+    setRedoStack([])
+    setProject((prev) => ({
+      ...prev,
+      activeBranch: 'principal',
+      branches: {
+        principal: winningAlt,
+        alternativa: previousPrincipal
+      }
+    }))
+    showToast('✓ ¡Versión ganadora movida a Rama Principal!')
   }
 
   const handleSwitchBranch = (branch: ActiveBranch) => {
@@ -477,13 +544,13 @@ export const AIBuilderApp: React.FC = () => {
     setProject((prev) => ({ ...prev, activeBranch: branch }))
     showToast(
       branch === 'alternativa'
-        ? '🟠 Viendo Rama Naranja (Alternativa)'
+        ? '🌿 Viendo Rama Alternativa'
         : '🟣 Viendo Rama Principal'
     )
   }
 
   const handleGoToStep = (step: StepNumber) => {
-    setSelectedElement(null)
+    if (step !== 3) setSelectedElement(null)
     setProject((prev) => {
       if (prev.businessType === null && step > 1) {
         const defaults = createBranchFromRubro('restaurante', prev.branches.principal.styleTheme)
@@ -511,14 +578,13 @@ export const AIBuilderApp: React.FC = () => {
       }
     })
 
-    if (step === 4) {
+    if (step === 3) {
       setPreviewMode('edit')
-    } else if (step === 7 && project.isPublished) {
+    } else if (step === 5 && project.isPublished) {
       setPreviewMode('customer')
     }
   }
 
-  // Step 7: Final Publish
   const handlePublishWeb = () => {
     setProject((prev) => ({
       ...prev,
@@ -539,7 +605,7 @@ export const AIBuilderApp: React.FC = () => {
         // ignore confetti failures
       }
     }
-    showToast(`🚀 ¡Web publicada en ${fullDomain}! Modo Cliente activado`)
+    showToast(`🚀 ¡Web lista en ${fullDomain}!`)
   }
 
   const handleCopyCatalogWhatsApp = async (): Promise<boolean> => {
@@ -550,7 +616,7 @@ export const AIBuilderApp: React.FC = () => {
     )
     try {
       await navigator.clipboard.writeText(text)
-      showToast('📋 Catálogo copiado al portapapeles para WhatsApp')
+      showToast('📋 Catálogo copiado para WhatsApp')
       return true
     } catch {
       showToast('No se pudo copiar automáticamente al portapapeles')
@@ -558,7 +624,12 @@ export const AIBuilderApp: React.FC = () => {
     }
   }
 
-  const handleResetDemo = () => {
+  const handleResetProject = () => {
+    const confirmed = window.confirm(
+      '¿Seguro que deseas empezar un negocio nuevo? Se limpiará el avance actual de este navegador.'
+    )
+    if (!confirmed) return
+
     try {
       window.localStorage.removeItem(STORAGE_KEY)
     } catch {
@@ -570,17 +641,16 @@ export const AIBuilderApp: React.FC = () => {
     setSelectedElement(null)
     setPreviewMode('edit')
     setProject(createInitialProjectState())
-    showToast('🔄 Demo reiniciada para nueva prueba')
+    showToast('✨ Listo para empezar un nuevo negocio')
   }
 
   return (
-    <div className="min-h-screen bg-slate-100/90 text-slate-900 flex flex-col font-sans">
-      {/* GLOBAL APP HEADER */}
+    <div className="min-h-screen bg-slate-100/90 text-slate-900 flex flex-col font-sans pb-16 lg:pb-0">
+      {/* CLEAN GLOBAL HEADER (No redundant step selector!) */}
       <header className="bg-white border-b border-slate-200/90 sticky top-0 z-30 shadow-2xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-          {/* Logo & Friendly Tagline */}
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-violet-600 flex items-center justify-center text-white font-extrabold shadow-xs">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-600 to-indigo-600 flex items-center justify-center text-white font-extrabold shadow-xs">
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
@@ -588,47 +658,35 @@ export const AIBuilderApp: React.FC = () => {
                 <span className="font-extrabold text-sm sm:text-base tracking-tight text-slate-900">
                   Makit · Tu Página Web Fácil
                 </span>
-                <span className="text-[11px] font-bold bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full border border-amber-300">
-                  7 Pasos
-                </span>
               </div>
-              <p className="text-[11px] text-slate-500 hidden sm:block">
-                Crea y publica la web de tu negocio sin saber programar
+              <p className="text-xs text-slate-500 hidden sm:block">
+                Diseña y publica tu negocio con ayuda de la IA, sin prompts ni código
               </p>
             </div>
           </div>
 
-          {/* Step Jumper + Discreet Reset Demo */}
           <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs">
-              <span className="text-[10px] font-bold text-slate-500 px-1.5 hidden md:inline">
-                Paso:
-              </span>
-              {([1, 2, 3, 4, 5, 6, 7] as StepNumber[]).map((step) => (
-                <button
-                  key={step}
-                  type="button"
-                  onClick={() => handleGoToStep(step)}
-                  className={`w-7 h-7 rounded-lg font-bold text-xs flex items-center justify-center transition cursor-pointer ${
-                    project.currentStep === step
-                      ? 'bg-violet-600 text-white shadow-xs'
-                      : 'text-slate-600 hover:bg-slate-200'
-                  }`}
-                  title={`Ir al Paso ${step}`}
-                >
-                  {step}
-                </button>
-              ))}
-            </div>
+            <button
+              type="button"
+              onClick={() => setShowKeyModal(true)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                hasAIKey
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
+                  : 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
+              }`}
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span>{hasAIKey ? 'Gemini IA Conectada' : 'Conectar Gemini IA'}</span>
+            </button>
 
             <button
               type="button"
-              onClick={handleResetDemo}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 hover:text-slate-900 text-[11px] font-semibold transition cursor-pointer"
-              title="Limpiar progreso y reiniciar demo desde cero"
+              onClick={handleResetProject}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 hover:text-slate-900 text-xs font-semibold transition cursor-pointer"
+              title="Empezar un negocio nuevo desde cero"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Reiniciar demo</span>
+              <span className="hidden sm:inline">Nuevo negocio</span>
             </button>
           </div>
         </div>
@@ -644,9 +702,9 @@ export const AIBuilderApp: React.FC = () => {
         </div>
       )}
 
-      {/* MAIN 3-ZONE SYNCHRONIZED WORKSPACE */}
+      {/* MAIN WORKSPACE: TOP VERSION TREE + 2 SYNCHRONIZED COLUMNS */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 space-y-5">
-        {/* TOP VERSION MAP */}
+        {/* TOP-ONLY VERSION CONTROL TREE */}
         <TopVersionGraph
           currentStep={project.currentStep}
           businessType={project.businessType}
@@ -658,28 +716,22 @@ export const AIBuilderApp: React.FC = () => {
           isPublished={project.isPublished}
           onSelectStep={handleGoToStep}
           onSwitchBranch={handleSwitchBranch}
-          onOpenAlternativeBranch={handleOpenAlternativeBranch}
+          onOpenAlternativeBranch={() => {
+            if (!project.hasAlternativeBranch) {
+              handleGoToStep(4)
+            } else {
+              handleSwitchBranch('alternativa')
+            }
+          }}
         />
 
-        {/* 3 SYNCHRONIZED COLUMNS: Left (25%) | Center (42%) | Right (33%) */}
+        {/* 2-COLUMN WORKSPACE: Left Guided AI Companion (5/12) | Right Live Preview (7/12) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-          <div className="lg:col-span-3">
-            <LeftVersionPanel
-              currentStep={project.currentStep}
-              businessType={project.businessType}
-              activeBranch={project.activeBranch}
-              hasAlternativeBranch={project.hasAlternativeBranch}
-              principalBranch={project.branches.principal}
-              alternativeBranch={project.branches.alternativa}
-              domainDisplay={fullDomain}
-              isPublished={project.isPublished}
-              onSelectStep={handleGoToStep}
-              onSwitchBranch={handleSwitchBranch}
-              onOpenAlternativeBranch={handleOpenAlternativeBranch}
-            />
-          </div>
-
-          <div className="lg:col-span-5">
+          <div
+            className={`lg:col-span-5 ${
+              mobileTab === 'companion' ? 'block' : 'hidden lg:block'
+            }`}
+          >
             <CenterWizardPanel
               currentStep={project.currentStep}
               businessType={project.businessType}
@@ -699,11 +751,13 @@ export const AIBuilderApp: React.FC = () => {
               canRedo={redoStack.length > 0}
               undoCount={undoStack.length}
               redoCount={redoStack.length}
+              hasAIKey={hasAIKey}
+              onOpenKeyModal={() => setShowKeyModal(true)}
               onSelectBusinessType={handleSelectBusinessType}
-              onRestoreRubroDefaults={handleRestoreRubroDefaults}
               onUpdateBaseFields={(updates) =>
                 updateActiveBranchState((prev) => ({ ...prev, ...updates }))
               }
+              onApplyAIGeneratedSite={handleApplyAIGeneratedSite}
               onSelectStyleTheme={handleSelectStyleTheme}
               onAddCatalogItem={handleAddCatalogItem}
               onUpdateCatalogItem={handleUpdateCatalogItem}
@@ -712,13 +766,13 @@ export const AIBuilderApp: React.FC = () => {
               onUpdateBranchDirect={(updates, recordUndo = true) =>
                 handleDirectUpdate(updates, selectedElement || 'heroTitle', recordUndo)
               }
-              onSelectElement={setSelectedElement}
+              onSelectElement={handleSelectPreviewElement}
               onTogglePreviewMode={setPreviewMode}
               onUndo={handleUndo}
               onRedo={handleRedo}
-              onOpenAlternativeBranch={handleOpenAlternativeBranch}
+              onOpenAlternativeBranchWithAI={handleOpenAlternativeBranch}
               onSwitchBranch={handleSwitchBranch}
-              onSyncPrincipalCatalogToAlt={handleSyncPrincipalCatalogToAlt}
+              onPromoteAlternativeToPrincipal={handlePromoteAlternativeToPrincipal}
               onSetCompareLayout={setCompareLayout}
               onSetDomainExtension={(ext) =>
                 setProject((prev) => ({ ...prev, domainExtension: ext }))
@@ -731,10 +785,15 @@ export const AIBuilderApp: React.FC = () => {
               onCopyCatalogWhatsApp={handleCopyCatalogWhatsApp}
               onOpenPrintModal={() => setShowPrintModal(true)}
               onGoToStep={handleGoToStep}
+              onShowToast={showToast}
             />
           </div>
 
-          <div className="lg:col-span-4">
+          <div
+            className={`lg:col-span-7 ${
+              mobileTab === 'preview' ? 'block' : 'hidden lg:block'
+            }`}
+          >
             <RightLivePreview
               currentStep={project.currentStep}
               businessType={project.businessType}
@@ -753,21 +812,50 @@ export const AIBuilderApp: React.FC = () => {
               lastEditedTick={lastEditedTick}
               onSetDeviceView={setDeviceView}
               onTogglePreviewMode={setPreviewMode}
-              onSelectElement={setSelectedElement}
+              onSelectElement={handleSelectPreviewElement}
               onDirectUpdate={(updates, target) =>
                 handleDirectUpdate(updates, target, true)
               }
               onToggleFeaturedItem={handleToggleFeaturedItem}
               onSwitchBranch={handleSwitchBranch}
-              onGoToStep={handleGoToStep}
+              onOpenKeyModal={() => setShowKeyModal(true)}
+              onShowToast={showToast}
             />
           </div>
         </div>
       </main>
 
+      {/* MOBILE BOTTOM SWITCHER (For merchants editing from their phone) */}
+      <div className="fixed bottom-0 inset-x-0 z-40 lg:hidden bg-white border-t border-slate-200 px-4 py-2 flex gap-2 shadow-lg">
+        <button
+          type="button"
+          onClick={() => setMobileTab('companion')}
+          className={`flex-1 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+            mobileTab === 'companion'
+              ? 'bg-violet-600 text-white shadow-xs'
+              : 'bg-slate-100 text-slate-700'
+          }`}
+        >
+          <Wand2 className="w-4 h-4" />
+          Asistente IA
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileTab('preview')}
+          className={`flex-1 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+            mobileTab === 'preview'
+              ? 'bg-blue-600 text-white shadow-xs'
+              : 'bg-slate-100 text-slate-700'
+          }`}
+        >
+          <Eye className="w-4 h-4" />
+          Ver mi Web en vivo
+        </button>
+      </div>
+
       {/* FOOTER */}
       <footer className="bg-white border-t border-slate-200/80 py-3 px-6 text-center text-xs text-slate-500">
-        <p>Makit · Creador web para emprendedores peruanos · Guardado automático local</p>
+        <p>Makit · Creador web guiado por IA para pequeños comerciantes · Guardado automático</p>
       </footer>
 
       {/* PRINTABLE CATALOG WITH QR MODAL */}
@@ -777,6 +865,13 @@ export const AIBuilderApp: React.FC = () => {
         branch={activeBranchState}
         businessType={project.businessType}
         fullDomain={fullDomain}
+      />
+
+      {/* GEMINI API KEY MODAL */}
+      <GeminiKeyModal
+        isOpen={showKeyModal}
+        onClose={() => setShowKeyModal(false)}
+        onSaved={() => setHasAIKey(hasGeminiApiKey())}
       />
     </div>
   )
