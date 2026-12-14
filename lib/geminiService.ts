@@ -18,15 +18,16 @@ const GEMINI_MODEL_STORAGE = 'makit_gemini_model'
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta'
 
 const PREFERRED_MODELS = [
+  'models/gemini-3.8-flash',
+  'models/gemini-3.8-flash-lite',
+  'models/gemini-flash-latest',
+  'models/gemini-3.5-flash',
+  'models/gemini-3.0-flash',
   'models/gemini-2.5-flash',
   'models/gemini-2.5-flash-lite',
   'models/gemini-2.0-flash',
-  'models/gemini-2.0-flash-lite',
-  'models/gemini-flash-latest',
-  'models/gemini-1.5-flash',
-  'models/gemini-1.5-flash-latest',
-  'models/gemini-2.5-pro',
-  'models/gemini-1.5-pro'
+  'models/gemini-3.8-pro',
+  'models/gemini-pro-latest'
 ]
 
 export class GeminiNotConfiguredError extends Error {
@@ -139,14 +140,28 @@ async function discoverCandidateModels(apiKey: string): Promise<string[]> {
     })
     .map((m) => m.name as string)
 
+  // Sort usable models by newest version descending and prefer flash over pro
+  const parseVersion = (modelName: string): number => {
+    const match = modelName.match(/gemini-(\d+(?:\.\d+)?)/i)
+    return match ? parseFloat(match[1]) : 0
+  }
+
+  const sortedUsable = [...usable].sort((a, b) => {
+    const verDiff = parseVersion(b) - parseVersion(a)
+    if (verDiff !== 0) return verDiff
+    const aFlash = a.includes('flash') ? 1 : 0
+    const bFlash = b.includes('flash') ? 1 : 0
+    return bFlash - aFlash
+  })
+
   const ordered: string[] = []
   for (const pref of PREFERRED_MODELS) {
-    if (usable.includes(pref)) ordered.push(pref)
+    if (sortedUsable.includes(pref)) ordered.push(pref)
   }
-  for (const name of usable) {
+  for (const name of sortedUsable) {
     if (!ordered.includes(name) && name.includes('flash')) ordered.push(name)
   }
-  for (const name of usable) {
+  for (const name of sortedUsable) {
     if (!ordered.includes(name)) ordered.push(name)
   }
 
@@ -306,7 +321,7 @@ export async function testGeminiConnection(
 
     let lastStatus = 0
     let lastDetail = ''
-    for (const modelName of candidates.slice(0, 4)) {
+    for (const modelName of candidates.slice(0, 12)) {
       const res = await postGenerateContent(apiKey, modelName, {
         contents: [{ role: 'user', parts: [{ text: 'Responde únicamente {"ok":true}' }] }],
         generationConfig: {

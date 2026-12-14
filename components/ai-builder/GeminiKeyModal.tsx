@@ -83,7 +83,7 @@ export const GeminiKeyModal: React.FC<GeminiKeyModalProps> = ({
 
         <form onSubmit={handleSaveAndTest} className="p-5 space-y-4">
           <p className="text-xs text-slate-600 leading-relaxed">
-            Makit usa <strong>Gemini 2.5 Flash</strong> de forma invisible: el comerciante nunca escribe prompts, solo elige opciones o hace clic en partes de su web y la IA redacta, sugiere productos y lee fotos.
+            Makit usa <strong>Google Gemini</strong> de forma invisible: el comerciante nunca escribe prompts, solo elige opciones o hace clic en partes de su web y la IA moldea el diseño, redacta y lee fotos.
           </p>
 
           {envKey ? (
