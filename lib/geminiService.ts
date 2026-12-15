@@ -15,20 +15,19 @@ import {
 import { getContrastTextColor } from '@/components/ai-builder/utils'
 
 const GEMINI_KEY_STORAGE = 'makit_gemini_api_key'
-const GEMINI_MODEL_STORAGE = 'makit_gemini_model'
+const GEMINI_MODEL_STORAGE = 'makit_gemini_model_v2'
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta'
+const REQUEST_TIMEOUT_MS = 25000
 
 const PREFERRED_MODELS = [
-  'models/gemini-3.8-flash',
-  'models/gemini-3.8-flash-lite',
-  'models/gemini-flash-latest',
-  'models/gemini-3.5-flash',
-  'models/gemini-3.0-flash',
   'models/gemini-2.5-flash',
   'models/gemini-2.5-flash-lite',
+  'models/gemini-3-flash-preview',
+  'models/gemini-3.0-flash',
+  'models/gemini-3.5-flash',
   'models/gemini-2.0-flash',
-  'models/gemini-3.8-pro',
-  'models/gemini-pro-latest'
+  'models/gemini-2.0-flash-lite',
+  'models/gemini-flash-latest'
 ]
 
 export class GeminiNotConfiguredError extends Error {
@@ -133,7 +132,10 @@ async function discoverCandidateModels(apiKey: string): Promise<string[]> {
         name.includes('embedding') ||
         name.includes('robotics') ||
         name.includes('computer-use') ||
-        name.includes('thinking')
+        name.includes('thinking') ||
+        name.includes('deep-research') ||
+        name.includes('veo') ||
+        name.includes('lyria')
       ) {
         return false
       }
@@ -141,18 +143,20 @@ async function discoverCandidateModels(apiKey: string): Promise<string[]> {
     })
     .map((m) => m.name as string)
 
-  // Sort usable models by newest version descending and prefer flash over pro
+  // Always prefer fast Flash models over Pro and prefer concrete versions over -latest aliases
   const parseVersion = (modelName: string): number => {
     const match = modelName.match(/gemini-(\d+(?:\.\d+)?)/i)
     return match ? parseFloat(match[1]) : 0
   }
 
   const sortedUsable = [...usable].sort((a, b) => {
-    const verDiff = parseVersion(b) - parseVersion(a)
-    if (verDiff !== 0) return verDiff
-    const aFlash = a.includes('flash') ? 1 : 0
-    const bFlash = b.includes('flash') ? 1 : 0
-    return bFlash - aFlash
+    const aFlash = a.includes('flash') && !a.includes('pro') ? 1 : 0
+    const bFlash = b.includes('flash') && !b.includes('pro') ? 1 : 0
+    if (aFlash !== bFlash) return bFlash - aFlash
+    const aLatest = a.includes('latest') ? 1 : 0
+    const bLatest = b.includes('latest') ? 1 : 0
+    if (aLatest !== bLatest) return aLatest - bLatest
+    return parseVersion(b) - parseVersion(a)
   })
 
   const ordered: string[] = []
@@ -201,22 +205,72 @@ function extractJsonFromText<T>(rawText: string): T {
   return JSON.parse(cleaned) as T
 }
 
+function withFastThinkingConfig(
+  modelName: string,
+  body: Record<string, unknown>
+): { payload: Record<string, unknown>; appliedThinkingConfig: boolean } {
+  const lower = modelName.toLowerCase()
+  const existingGenConfig =
+    (body.generationConfig as Record<string, unknown> | undefined) || {}
+
+  if (existingGenConfig.thinkingConfig) {
+    return { payload: body, appliedThinkingConfig: true }
+  }
+
+  let thinkingConfig: Record<string, unknown> | null = null
+  if (lower.includes('gemini-2.5')) {
+    thinkingConfig = lower.includes('pro')
+      ? { thinkingBudget: 128 }
+      : { thinkingBudget: 0 }
+  } else if (/gemini-[3-9]/.test(lower) && !lower.includes('latest')) {
+    thinkingConfig = { thinkingLevel: 'LOW' }
+  }
+
+  if (!thinkingConfig) {
+    return { payload: body, appliedThinkingConfig: false }
+  }
+
+  return {
+    appliedThinkingConfig: true,
+    payload: {
+      ...body,
+      generationConfig: {
+        ...existingGenConfig,
+        thinkingConfig
+      }
+    }
+  }
+}
+
 async function postGenerateContent(
   apiKey: string,
   modelName: string,
   body: Record<string, unknown>
 ): Promise<Response> {
   const normalized = modelName.startsWith('models/') ? modelName : `models/${modelName}`
-  return fetch(
-    `${GEMINI_API_BASE}/${normalized}:generateContent?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(body)
+  const controller = new AbortController()
+  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+
+  try {
+    return await fetch(
+      `${GEMINI_API_BASE}/${normalized}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(body),
+        signal: controller.signal
+      }
+    )
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error('Gemini tardó demasiado en responder. Intenta de nuevo.')
     }
-  )
+    throw err
+  } finally {
+    clearTimeout(timeoutId)
+  }
 }
 
 async function executeGeminiRequest(body: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -231,7 +285,13 @@ async function executeGeminiRequest(body: Record<string, unknown>): Promise<Reco
   let lastResponse: Response | null = null
   for (let i = 0; i < candidates.length; i++) {
     const modelName = candidates[i]
-    const res = await postGenerateContent(apiKey, modelName, body)
+    const { payload, appliedThinkingConfig } = withFastThinkingConfig(modelName, body)
+    let res = await postGenerateContent(apiKey, modelName, payload)
+
+    // Safe fallback if a model variant rejects thinkingConfig with 400
+    if (res.status === 400 && appliedThinkingConfig) {
+      res = await postGenerateContent(apiKey, modelName, body)
+    }
 
     if (res.ok) {
       setCachedModel(modelName)
@@ -239,7 +299,7 @@ async function executeGeminiRequest(body: Record<string, unknown>): Promise<Reco
     }
 
     lastResponse = res
-    if (res.status === 404 && cached && i === 0) {
+    if ((res.status === 404 || res.status === 503) && cached && i === 0) {
       setCachedModel('')
       const discovered = await discoverCandidateModels(apiKey)
       candidates = discovered.filter((m) => m !== modelName)
@@ -251,11 +311,11 @@ async function executeGeminiRequest(body: Record<string, unknown>): Promise<Reco
       const errJson = await res.json().catch(() => null)
       const msg = errJson?.error?.message || ''
       throw new Error(
-        msg || 'Tu API Key de Gemini parece inválida o sin permisos. Revísala en "Conectar Gemini IA".'
+        msg || 'Tu API Key de Gemini parece inválida o sin permisos. Revísala en "Conectar Gemini".'
       )
     }
 
-    if (res.status !== 404) {
+    if (res.status !== 404 && res.status !== 503) {
       break
     }
   }
@@ -323,14 +383,19 @@ export async function testGeminiConnection(
     let lastStatus = 0
     let lastDetail = ''
     for (const modelName of candidates.slice(0, 12)) {
-      const res = await postGenerateContent(apiKey, modelName, {
+      const baseTestBody = {
         contents: [{ role: 'user', parts: [{ text: 'Responde únicamente {"ok":true}' }] }],
         generationConfig: {
           temperature: 0,
           responseMimeType: 'application/json',
-          maxOutputTokens: 30
+          maxOutputTokens: 60
         }
-      })
+      }
+      const { payload, appliedThinkingConfig } = withFastThinkingConfig(modelName, baseTestBody)
+      let res = await postGenerateContent(apiKey, modelName, payload)
+      if (res.status === 400 && appliedThinkingConfig) {
+        res = await postGenerateContent(apiKey, modelName, baseTestBody)
+      }
 
       if (res.ok) {
         setCachedModel(modelName)
@@ -1073,12 +1138,35 @@ function applyToolCallToBranch(
   return next
 }
 
+const RESPOND_IN_CHAT_TOOL = {
+  name: 'respond_in_chat',
+  description:
+    'Envía tu respuesta breve en español al usuario junto con 3 siguientes ideas sugeridas. Llámala siempre en el mismo turno junto a las herramientas de diseño.',
+  parameters: {
+    type: 'OBJECT',
+    properties: {
+      reply: {
+        type: 'STRING',
+        description:
+          'Respuesta amigable y breve (1-2 oraciones en español natural, sin tecnicismos).'
+      },
+      suggestions: {
+        type: 'ARRAY',
+        items: { type: 'STRING' },
+        description: 'Exactamente 3 ideas cortas de siguientes mejoras (máximo 6 palabras cada una).'
+      }
+    },
+    required: ['reply', 'suggestions']
+  }
+}
+
 async function runGeminiToolLoop(params: {
   branch: BranchSiteState
   prompt: string
   historyContents?: GeminiContent[]
   systemExtra?: string
   allowedTools?: string[]
+  includeChatResponder?: boolean
   initialMode?: 'ANY' | 'AUTO'
   maxTurns?: number
 }): Promise<{
@@ -1086,6 +1174,7 @@ async function runGeminiToolLoop(params: {
   appliedTools: string[]
   appliedLabels: string[]
   summary: string
+  chatSuggestions: string[]
 }> {
   let workingBranch: BranchSiteState = {
     ...params.branch,
@@ -1093,6 +1182,7 @@ async function runGeminiToolLoop(params: {
   }
   const appliedToolNames: string[] = []
   let finalSummary = ''
+  let chatSuggestions: string[] = []
 
   const contents: GeminiContent[] = [
     ...(params.historyContents || []),
@@ -1102,37 +1192,48 @@ async function runGeminiToolLoop(params: {
     }
   ]
 
-  const turns = params.maxTurns ?? 3
+  const turns = params.maxTurns ?? 1
   const initialMode = params.initialMode ?? 'ANY'
-  const filteredDecls = params.allowedTools
+  const baseDecls = params.allowedTools
     ? MAKIT_DESIGN_TOOLS.filter((t) => params.allowedTools!.includes(t.name))
     : MAKIT_DESIGN_TOOLS
+  const filteredDecls = params.includeChatResponder
+    ? [...baseDecls, RESPOND_IN_CHAT_TOOL]
+    : baseDecls
 
   for (let turn = 0; turn < turns; turn++) {
+    const isFollowUpSummaryOnly = turn > 0 && params.includeChatResponder
     const mode = turn === 0 ? initialMode : 'AUTO'
-    const resData = await executeGeminiRequest({
+
+    const requestBody: Record<string, unknown> = {
       systemInstruction: {
         parts: [
           {
             text: `${SYSTEM_BASE}
-Cuando uses herramientas, invoca varias en paralelo en un mismo turno para moldear la web de forma completa y coherente.${params.systemExtra ? `\n${params.systemExtra}` : ''}`
+Cuando uses herramientas, invoca todas las necesarias en paralelo en este mismo turno para completar el cambio de una sola vez.${params.systemExtra ? `\n${params.systemExtra}` : ''}`
           }
         ]
       },
       contents,
-      tools: [{ functionDeclarations: filteredDecls }],
-      toolConfig: {
+      generationConfig: {
+        temperature: 0.8,
+        ...(isFollowUpSummaryOnly ? { maxOutputTokens: 240 } : { maxOutputTokens: 1800 })
+      }
+    }
+
+    if (!isFollowUpSummaryOnly) {
+      requestBody.tools = [{ functionDeclarations: filteredDecls }]
+      requestBody.toolConfig = {
         functionCallingConfig: {
           mode,
           ...(mode === 'ANY' && params.allowedTools
             ? { allowedFunctionNames: params.allowedTools }
             : {})
         }
-      },
-      generationConfig: {
-        temperature: 0.82
       }
-    })
+    }
+
+    const resData = await executeGeminiRequest(requestBody)
 
     const candidates = resData.candidates as { content?: GeminiContent }[] | undefined
     const modelContent = candidates?.[0]?.content
@@ -1155,8 +1256,30 @@ Cuando uses herramientas, invoca varias en paralelo en un mismo turno para molde
       break
     }
 
+    let gotChatResponse = false
     const responseParts: GeminiPart[] = []
     for (const fc of functionCalls) {
+      if (fc.name === 'respond_in_chat') {
+        const args = fc.args || {}
+        if (typeof args.reply === 'string' && args.reply.trim()) {
+          finalSummary = args.reply.trim()
+          gotChatResponse = true
+        }
+        if (Array.isArray(args.suggestions)) {
+          chatSuggestions = args.suggestions
+            .map((s) => String(s).trim())
+            .filter((s) => s.length > 2 && s.length <= 70)
+            .slice(0, 3)
+        }
+        responseParts.push({
+          functionResponse: {
+            name: fc.name,
+            response: { ok: true }
+          }
+        })
+        continue
+      }
+
       workingBranch = applyToolCallToBranch(workingBranch, fc.name, fc.args || {})
       if (!appliedToolNames.includes(fc.name)) {
         appliedToolNames.push(fc.name)
@@ -1169,6 +1292,10 @@ Cuando uses herramientas, invoca varias en paralelo en un mismo turno para molde
       })
     }
 
+    if (gotChatResponse || textParts.length > 0 || turn === turns - 1) {
+      break
+    }
+
     contents.push({
       role: 'user',
       parts: responseParts
@@ -1178,14 +1305,15 @@ Cuando uses herramientas, invoca varias en paralelo en un mismo turno para molde
   const appliedLabels = appliedToolNames.map((n) => TOOL_LABELS[n] || n)
   workingBranch.lastMoldedSummary =
     appliedLabels.length > 0
-      ? `Moldeado por IA: ${appliedLabels.join(', ')}`
+      ? `Actualizado: ${appliedLabels.join(', ')}`
       : workingBranch.lastMoldedSummary
 
   return {
     branch: workingBranch,
     appliedTools: appliedToolNames,
     appliedLabels,
-    summary: finalSummary
+    summary: finalSummary,
+    chatSuggestions
   }
 }
 
@@ -1224,7 +1352,7 @@ Ejecuta las herramientas ahora y luego resume brevemente en 1 línea qué estilo
     prompt: invisiblePrompt,
     allowedTools: CORE_MOLD_TOOL_NAMES,
     initialMode: 'ANY',
-    maxTurns: 3
+    maxTurns: 1
   })
 
   return { branch: res.branch, appliedLabels: res.appliedLabels }
@@ -1283,7 +1411,7 @@ Usa las herramientas disponibles para transformar visualmente y/o redactar lo ne
     branch: b,
     prompt: invisiblePrompt,
     allowedTools,
-    maxTurns: 2
+    maxTurns: 1
   })
 
   return { branch: res.branch, appliedLabels: res.appliedLabels }
@@ -1545,7 +1673,7 @@ Usa TUS HERRAMIENTAS DE DISEÑO ("set_color_palette", "set_layout_and_typography
       'update_hero_content',
       'set_promo_banner'
     ],
-    maxTurns: 2
+    maxTurns: 1
   })
 
   return {
@@ -1982,17 +2110,17 @@ Instrucciones:
 - NUNCA agregues ítems falsos con "add_catalog_items" a menos que el usuario pida explícitamente agregar productos o ver productos de ejemplo.
 - Si su mensaje es una pregunta o está muy ambiguo, responde amablemente con 1-2 frases y dale opciones claras para elegir.
 - Responde en español natural, cercano y breve (máximo 2-3 oraciones, sin tecnicismos).
-- AL FINAL de tu respuesta, agrega SIEMPRE exactamente una línea así con 3 siguientes ideas cortas (máximo 6 palabras cada una) adaptadas a este negocio:
-SUGERENCIAS: idea 1 | idea 2 | idea 3`
+- Llama a la herramienta "respond_in_chat" EN EL MISMO TURNO junto a tus herramientas de diseño para entregar tu respuesta breve y 3 ideas siguientes cortas (máximo 6 palabras cada una).`
 
   const res = await runGeminiToolLoop({
     branch: b,
     prompt: invisiblePrompt,
     historyContents: buildNormalizedHistory(input.chatHistory),
     systemExtra:
-      'Eres un copiloto conversacional dentro de un editor visual en vivo. Entiende la intención cotidiana del usuario sin pedirle prompts largos ni términos técnicos.',
+      'Eres un copiloto conversacional dentro de un editor visual en vivo. Ejecuta herramientas en paralelo y llama a respond_in_chat en un único turno para responder rápido.',
+    includeChatResponder: true,
     initialMode: 'AUTO',
-    maxTurns: 3
+    maxTurns: 2
   })
 
   const { cleanReply, suggestions: parsedSuggestions } = parseSuggestionsFromReply(
@@ -2005,7 +2133,9 @@ SUGERENCIAS: idea 1 | idea 2 | idea 3`
       : '¡Entendido! Cuéntame qué estilo o detalle te gustaría probar y lo aplico al instante.'
 
   const suggestions =
-    parsedSuggestions.length > 0
+    res.chatSuggestions.length > 0
+      ? res.chatSuggestions
+      : parsedSuggestions.length > 0
       ? parsedSuggestions
       : getInstantRecommendedChips(res.branch, input.selectedElement).slice(0, 3)
 
