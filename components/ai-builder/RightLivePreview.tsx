@@ -258,9 +258,9 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
           type="button"
           onClick={() => onOpenChatForElement(target)}
           className="text-violet-300 hover:text-violet-200 flex items-center gap-1 cursor-pointer"
-          title="Modificar este elemento conversando en el chat"
+          title="Modificar este bloque desde el chat"
         >
-          <MessageSquare className="w-3 h-3" /> Chat IA
+          <MessageSquare className="w-3 h-3" /> Chat
         </button>
 
         {supportsAIWords && (
@@ -270,13 +270,13 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
               onClick={() => handleOpenFloatingAI(target)}
               className="text-amber-300 hover:text-amber-200 flex items-center gap-1 cursor-pointer"
             >
-              <Wand2 className="w-3 h-3" /> Ideas IA
+              <Wand2 className="w-3 h-3" /> Ideas
             </button>
 
             {showAIVariationsFor === target && (
               <div className="absolute top-7 right-0 w-64 bg-slate-900 border border-slate-700 rounded-xl p-2 shadow-2xl space-y-1 z-40 text-left whitespace-normal">
                 <div className="text-[10px] text-slate-300 px-1.5 py-0.5 font-semibold">
-                  Sugerencias de Gemini IA:
+                  Sugerencias:
                 </div>
                 {isLoadingFloatingAI ? (
                   <div className="flex items-center gap-2 px-2 py-2 text-xs text-slate-200">
@@ -1173,7 +1173,7 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                                       className="text-violet-300 hover:text-violet-200 flex items-center gap-1 cursor-pointer"
                                     >
                                       <MessageSquare className="w-2.5 h-2.5" />
-                                      Chat IA
+                                      Chat
                                     </button>
                                     <button
                                       type="button"

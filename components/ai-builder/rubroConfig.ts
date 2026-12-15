@@ -129,7 +129,7 @@ export function createBlankBranchState(): BranchSiteState {
 
     heroBadge: 'Bienvenido a nuestra tienda',
     heroTitle: 'Tu página web lista para recibir clientes',
-    heroSubtitle: 'Cuéntale a la IA qué vendes para moldear los colores, secciones y textos a tu medida.',
+    heroSubtitle: 'Describe qué ofreces en el chat o elige una idea para personalizar colores, secciones y textos a tu medida.',
     buttonText: 'Escribir por WhatsApp',
     secondaryButtonText: '',
     heroImageDataUrl: undefined,

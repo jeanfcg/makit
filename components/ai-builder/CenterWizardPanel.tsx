@@ -250,18 +250,18 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
 
   const handleMoldInitialSite = () => {
     runAIAction(
-      'Moldeando paleta, diseño y estructura con herramientas de IA...',
+      'Creando el diseño inicial de tu página...',
       async () => {
         const res = await moldInitialSiteWithAI(activeSite)
         onCommitSiteVersion(res.branch, {
           label: activeSite.businessName.trim()
-            ? `Base IA: ${activeSite.businessName.trim().slice(0, 18)}`
-            : 'Diseño base IA',
+            ? `Base: ${activeSite.businessName.trim().slice(0, 18)}`
+            : 'Diseño inicial',
           summary: res.appliedLabels.join(', '),
           source: 'ai-action',
           target: 'heroTitle'
         })
-        onShowToast('✨ Página moldeada con IA · Personalízala en el chat o agrega productos')
+        onShowToast('✨ Diseño inicial listo · Personalízalo en el chat o agrega productos')
       },
       true
     )
@@ -540,8 +540,8 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
           disabled={Boolean(aiBusyLabel)}
           placeholder={
             selectedElement
-              ? `Pedir cambio IA en ${getSelectedElementDisplayLabel(selectedElement, activeSite)}...`
-              : 'Pedir un cambio rápido en el chat IA...'
+              ? `Escribe qué cambiar en ${getSelectedElementDisplayLabel(selectedElement, activeSite)}...`
+              : 'Escribe un cambio rápido en el chat...'
           }
           className="w-full text-xs font-medium bg-transparent text-slate-800 placeholder:text-slate-500 focus:outline-none"
         />
@@ -570,7 +570,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-xs font-extrabold text-slate-900">Estudio Makit IA</span>
+                <span className="text-xs font-extrabold text-slate-900">Asistente de Diseño</span>
                 <button
                   type="button"
                   onClick={onOpenKeyModal}
@@ -618,7 +618,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
           <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200/80">
             {(
               [
-                { id: 'chat', label: 'Chat IA', icon: MessageSquare },
+                { id: 'chat', label: 'Chat', icon: MessageSquare },
                 { id: 'catalog', label: `Catálogo (${items.length})`, icon: ShoppingBag },
                 { id: 'design', label: 'Diseño', icon: Palette },
                 { id: 'publish', label: project.isPublished ? 'En línea' : 'Publicar', icon: Globe }
@@ -791,7 +791,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
               className="w-full py-2.5 px-4 rounded-xl bg-violet-50 hover:bg-violet-100 disabled:opacity-50 border border-violet-200 text-violet-900 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Sparkles className="w-4 h-4 text-violet-600" />
-              Preguntar a Gemini cuál versión conviene más
+              ¿Cuál versión conviene más?
             </button>
 
             {compareVerdict && (
@@ -1110,7 +1110,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                             <div className="flex flex-wrap gap-1">
                               {[
                                 {
-                                  label: '✨ Redactar con IA',
+                                  label: '✨ Sugerir texto',
                                   intent: 'Descripción atractiva y clara para vender'
                                 },
                                 {
@@ -1312,7 +1312,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                             className="w-full py-1.5 px-2.5 bg-violet-600 hover:bg-violet-700 text-white font-bold text-[11px] rounded-xl transition flex items-center justify-center gap-1 cursor-pointer"
                           >
                             <Sparkles className="w-3 h-3" />
-                            Leer foto con IA
+                            Leer foto y completar
                           </button>
                         )}
 
@@ -1369,7 +1369,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                     className="inline-flex items-center gap-1.5 text-xs font-bold text-violet-700 hover:underline cursor-pointer"
                   >
                     <Lightbulb className="w-3.5 h-3.5" />
-                    Sugerir 3 {activeSite.itemPlural} opcionales con IA
+                    Sugerir 3 {activeSite.itemPlural} de ejemplo
                   </button>
                 </div>
               </>
@@ -1456,7 +1456,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-extrabold text-violet-950 flex items-center gap-1.5">
                       <Wand2 className="w-4 h-4 text-violet-600" />
-                      Estilos completos con IA:
+                      Estilos sugeridos:
                     </span>
                     <button
                       type="button"
@@ -1469,7 +1469,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                       className="inline-flex items-center gap-1 text-[11px] font-extrabold text-orange-800 bg-orange-50 hover:bg-orange-100 border border-orange-300 px-2.5 py-1 rounded-lg cursor-pointer"
                     >
                       <GitBranch className="w-3 h-3" />
-                      Crear nueva rama IA
+                      Nueva rama sugerida
                     </button>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -1803,7 +1803,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                 <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900 flex items-center gap-2">
                   <MousePointerClick className="w-4 h-4 text-blue-600 shrink-0" />
                   <span>
-                    Haz clic en cualquier bloque a la derecha para editarlo aquí o pedirle cambios en el Chat IA.
+                    Haz clic en cualquier bloque a la derecha para editarlo aquí o pedirle cambios en el chat.
                   </span>
                 </div>
               </div>
@@ -1881,7 +1881,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                 <div className="space-y-1.5">
                   <span className="text-xs font-bold text-violet-900 flex items-center gap-1">
                     <Wand2 className="w-3.5 h-3.5 text-violet-600" />
-                    Mejorar este {activeSite.itemSingular} con IA:
+                    Mejorar este {activeSite.itemSingular}:
                   </span>
                   <div className="flex flex-wrap gap-1.5">
                     {[
@@ -1986,7 +1986,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                     <div className="space-y-2">
                       <span className="text-xs font-bold text-violet-900 flex items-center gap-1.5">
                         <Wand2 className="w-3.5 h-3.5 text-violet-600" />
-                        Pide 3 ideas a la IA:
+                        Opciones sugeridas:
                       </span>
                       <div className="flex flex-wrap gap-1.5">
                         {[
@@ -2100,7 +2100,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                       }
                       className="w-full py-2 px-3 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <Sparkles className="w-3.5 h-3.5" /> Rediseñar portada completa con IA
+                      <Sparkles className="w-3.5 h-3.5" /> Renovar portada completa
                     </button>
                   </div>
                 )}
@@ -2167,7 +2167,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                       }
                       className="w-full py-2 px-3 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <Sparkles className="w-3.5 h-3.5" /> Adaptar puntos fuertes con IA
+                      <Sparkles className="w-3.5 h-3.5" /> Adaptar puntos fuertes
                     </button>
                   </div>
                 )}
@@ -2217,7 +2217,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                         }
                         className="flex-1 py-1.5 px-3 rounded-xl bg-violet-600 text-white text-xs font-bold cursor-pointer"
                       >
-                        ✨ Redactar historia con IA
+                        ✨ Redactar historia
                       </button>
                     </div>
                   </div>
@@ -2362,7 +2362,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                       onClick={handleAutoCompleteAudit}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-bold cursor-pointer"
                     >
-                      <Sparkles className="w-3 h-3" /> Completar textos con IA
+                      <Sparkles className="w-3 h-3" /> Completar textos
                     </button>
                   )}
                   <span className="text-xs font-bold text-slate-600">
@@ -2518,7 +2518,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                     className="w-full py-2 px-3 rounded-xl bg-white hover:bg-violet-50 border border-violet-300 text-violet-900 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Sparkles className="w-3.5 h-3.5 text-violet-600" />
-                    Crear mensaje de estreno para WhatsApp con IA
+                    Crear mensaje de estreno para WhatsApp
                   </button>
 
                   {aiLaunchMessage && (

@@ -69,7 +69,7 @@ export const GeminiKeyModal: React.FC<GeminiKeyModalProps> = ({
         <div className="px-5 py-3.5 bg-violet-600 text-white flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4" />
-            <h3 className="text-sm font-extrabold">Conectar IA de Google Gemini</h3>
+            <h3 className="text-sm font-extrabold">Conectar Google Gemini</h3>
           </div>
           <button
             type="button"
@@ -83,7 +83,7 @@ export const GeminiKeyModal: React.FC<GeminiKeyModalProps> = ({
 
         <form onSubmit={handleSaveAndTest} className="p-5 space-y-4">
           <p className="text-xs text-slate-600 leading-relaxed">
-            Makit usa <strong>Google Gemini</strong> de forma guiada e invisible: puedes conversar en el chat con tus palabras, elegir ideas recomendadas o hacer clic en partes de tu web y la IA moldea el diseño en vivo.
+            Makit usa <strong>Google Gemini</strong> para entender tus mensajes en el chat, sugerir ideas y ayudarte a diseñar tu web en vivo.
           </p>
 
           {envKey ? (

@@ -285,7 +285,7 @@ export const MiniChatPanel: React.FC<MiniChatPanelProps> = ({
       {!hasAIKey && (
         <div className="p-3 rounded-2xl border border-amber-300 bg-amber-50/90 flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs text-amber-950">
-            <strong>Conecta Gemini IA</strong> para diseñar y conversar en vivo con el chat.
+            <strong>Conecta Gemini</strong> para usar el chat y las sugerencias automáticas.
           </div>
           <button
             type="button"
@@ -442,7 +442,7 @@ export const MiniChatPanel: React.FC<MiniChatPanelProps> = ({
 
             {nameSuggestions.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[10px] font-bold text-violet-900">Ideas IA:</span>
+                <span className="text-[10px] font-bold text-violet-900">Ideas:</span>
                 {nameSuggestions.map((n) => (
                   <button
                     key={n}
@@ -495,7 +495,7 @@ export const MiniChatPanel: React.FC<MiniChatPanelProps> = ({
               className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 disabled:opacity-60 text-white font-extrabold text-xs shadow-sm transition flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              Moldear página base con IA
+              Crear diseño inicial
             </button>
           </div>
         )}
@@ -779,7 +779,7 @@ export const MiniChatPanel: React.FC<MiniChatPanelProps> = ({
           <div className="flex items-center gap-1.5">
             <MessageSquare className="w-3.5 h-3.5 text-violet-600" />
             <span className="text-xs font-extrabold text-slate-900">
-              Chat creativo con Makit IA
+              Chat
             </span>
           </div>
           <span
@@ -805,9 +805,8 @@ export const MiniChatPanel: React.FC<MiniChatPanelProps> = ({
               </div>
               <div className="bg-white border border-slate-200 rounded-2xl rounded-tl-xs px-3 py-2 text-xs text-slate-700 leading-relaxed shadow-2xs">
                 <p>
-                  ¡Hola! No necesitas saber escribir prompts: toca cualquiera de las{' '}
-                  <strong>ideas recomendadas</strong> abajo, haz clic en un bloque de tu web a la
-                  derecha o dime con tus palabras qué quieres cambiar.
+                  ¡Hola! Toca cualquiera de las <strong>ideas recomendadas</strong> abajo, haz clic
+                  en un bloque de tu web a la derecha o dime con tus palabras qué quieres cambiar.
                 </p>
               </div>
             </div>
@@ -907,21 +906,21 @@ export const MiniChatPanel: React.FC<MiniChatPanelProps> = ({
           <div className="flex items-center justify-between gap-2">
             <span className="text-[10px] font-extrabold uppercase tracking-wider text-violet-900 flex items-center gap-1">
               <Wand2 className="w-3 h-3 text-violet-600" />
-              Ideas recomendadas {selectedElement ? `para ${selectedLabel}` : 'por IA'}
+              Ideas recomendadas {selectedElement ? `para ${selectedLabel}` : ''}
             </span>
             <button
               type="button"
               disabled={loadingIdeas || Boolean(aiBusyLabel)}
               onClick={handleRefreshIdeasWithAI}
               className="inline-flex items-center gap-1 text-[10px] font-extrabold text-violet-700 hover:text-violet-950 disabled:opacity-50 cursor-pointer"
-              title="Pedir nuevas ideas personalizadas a Gemini"
+              title="Generar nuevas ideas recomendadas"
             >
               {loadingIdeas ? (
                 <Loader2 className="w-3 h-3 animate-spin" />
               ) : (
                 <RefreshCw className="w-3 h-3" />
               )}
-              Más ideas IA
+              Más ideas
             </button>
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -967,7 +966,7 @@ export const MiniChatPanel: React.FC<MiniChatPanelProps> = ({
             type="submit"
             disabled={!chatInput.trim() || Boolean(aiBusyLabel)}
             className="px-3.5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-45 text-white font-extrabold text-xs shadow-xs transition flex items-center gap-1.5 cursor-pointer shrink-0"
-            title="Enviar a Makit IA"
+            title="Enviar mensaje"
           >
             <Send className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Aplicar</span>

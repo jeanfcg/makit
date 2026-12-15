@@ -526,7 +526,7 @@ export const AIBuilderApp: React.FC = () => {
       }
 
       setAiError(null)
-      setAiBusyLabel('Makit IA está diseñando tu cambio en vivo...')
+      setAiBusyLabel('Aplicando cambio en vivo...')
       setIsAIBuilding(true)
 
       try {
@@ -916,10 +916,10 @@ export const AIBuilderApp: React.FC = () => {
             </div>
             <div>
               <span className="font-extrabold text-sm sm:text-base tracking-tight text-slate-900 block">
-                Makit · Tu Página Web con IA
+                Makit · Tu Página Web
               </span>
               <p className="text-xs text-slate-500 hidden sm:block">
-                Chat guiado + edición en vivo + línea del tiempo de versiones sin saber de prompts
+                Conversa en el chat, elige ideas o toca cualquier bloque para editarlo en vivo
               </p>
             </div>
           </div>
@@ -935,7 +935,7 @@ export const AIBuilderApp: React.FC = () => {
               }`}
             >
               <KeyRound className="w-3.5 h-3.5" />
-              <span>{hasAIKey ? 'Gemini IA Conectada' : 'Conectar Gemini IA'}</span>
+              <span>{hasAIKey ? 'Gemini Conectado' : 'Conectar Gemini'}</span>
             </button>
 
             <button
@@ -1097,7 +1097,7 @@ export const AIBuilderApp: React.FC = () => {
       </div>
 
       <footer className="bg-white border-t border-slate-200/80 py-3 px-6 text-center text-xs text-slate-500">
-        <p>Makit · Diseño visual en vivo con Chat IA y línea de versiones · Guardado automático</p>
+        <p>Makit · Diseño visual en vivo y línea de versiones · Guardado automático</p>
       </footer>
 
       <PrintCatalogModal
