@@ -1,65 +1,68 @@
 'use client'
 
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import confetti from 'canvas-confetti'
 import {
-  ActiveBranch,
   BranchSiteState,
   CatalogItem,
+  ChatMessage,
   DeviceViewport,
   PreviewMode,
   ProjectState,
   SectionKey,
   SelectedElementKey,
-  StepNumber
+  WorkspaceTab
 } from './types'
-import { createBlankBranchState } from './rubroConfig'
+import {
+  appendMessagesToBranch,
+  cloneBranchSite,
+  commitVersion,
+  createInitialProjectState,
+  deleteBranch,
+  deserializeProjectFromStorage,
+  forkBranch,
+  getActiveBranch,
+  getCurrentVersionNode,
+  getNextChildInBranch,
+  isAtBranchTip,
+  isSameSiteContent,
+  promoteBranchToMain,
+  selectVersion,
+  serializeProjectForStorage
+} from './versionTree'
 import {
   buildCatalogWhatsAppBroadcast,
   slugifyBusinessName
 } from './utils'
-import { hasGeminiApiKey } from '@/lib/geminiService'
+import {
+  GeminiNotConfiguredError,
+  chatWithMakitAI,
+  hasGeminiApiKey
+} from '@/lib/geminiService'
 import { TopVersionGraph } from './TopVersionGraph'
 import { CenterWizardPanel } from './CenterWizardPanel'
 import { RightLivePreview } from './RightLivePreview'
 import { PrintCatalogModal } from './PrintCatalogModal'
 import { GeminiKeyModal } from './GeminiKeyModal'
-import { Eye, KeyRound, RotateCcw, Sparkles, Wand2 } from 'lucide-react'
+import { Eye, KeyRound, MessageSquare, RotateCcw, Sparkles } from 'lucide-react'
 
-const STORAGE_KEY = 'makit_project_state_v4'
+const STORAGE_KEY_V5 = 'makit_project_state_v5'
+const LEGACY_STORAGE_KEY_V4 = 'makit_project_state_v4'
 
-function createInitialProjectState(): ProjectState {
-  return {
-    version: 4,
-    currentStep: 1,
-    activeBranch: 'principal',
-    hasAlternativeBranch: false,
-    branches: {
-      principal: createBlankBranchState(),
-      alternativa: null
-    },
-    domainExtension: '.mak-it.app',
-    customSlug: 'mi-negocio',
-    isPublished: false
-  }
-}
-
-function cloneBranch(branch: BranchSiteState): BranchSiteState {
-  return {
-    ...branch,
-    design: { ...branch.design },
-    sectionOrder: [...branch.sectionOrder],
-    hiddenSections: [...branch.hiddenSections],
-    categories: [...branch.categories],
-    paymentMethods: [...branch.paymentMethods],
-    highlights: branch.highlights.map((h) => ({ ...h })),
-    testimonials: branch.testimonials.map((t) => ({ ...t })),
-    items: branch.items.map((item) => ({ ...item }))
-  }
+const TAB_TO_GAZE_STEP: Record<WorkspaceTab, number> = {
+  chat: 1,
+  catalog: 2,
+  design: 3,
+  publish: 5
 }
 
 export const AIBuilderApp: React.FC = () => {
-  const [project, setProject] = useState<ProjectState>(createInitialProjectState)
+  const [project, setProject] = useState<ProjectState>(() =>
+    createInitialProjectState(0)
+  )
+  const [draftSite, setDraftSite] = useState<BranchSiteState>(() =>
+    cloneBranchSite(getCurrentVersionNode(createInitialProjectState(0)).snapshot)
+  )
   const [isHydrated, setIsHydrated] = useState(false)
   const [slugEditedManually, setSlugEditedManually] = useState(false)
 
@@ -71,17 +74,32 @@ export const AIBuilderApp: React.FC = () => {
   const [showPrintModal, setShowPrintModal] = useState(false)
   const [showKeyModal, setShowKeyModal] = useState(false)
   const [hasAIKey, setHasAIKey] = useState(false)
+  const [aiBusyLabel, setAiBusyLabel] = useState<string | null>(null)
+  const [aiError, setAiError] = useState<string | null>(null)
   const [isAIBuilding, setIsAIBuilding] = useState(false)
   const [mobileTab, setMobileTab] = useState<'companion' | 'preview'>('companion')
   const [toastMessage, setToastMessage] = useState<string | null>(null)
+  const [focusChatTick, setFocusChatTick] = useState<number>(0)
 
-  // Undo / Redo stacks
-  const [undoStack, setUndoStack] = useState<BranchSiteState[]>([])
-  const [redoStack, setRedoStack] = useState<BranchSiteState[]>([])
+  // Forward version navigation stack (for Redo after stepping back)
+  const [forwardVersionStack, setForwardVersionStack] = useState<string[]>([])
 
   // Pulse feedback tracker
   const [lastEditedTarget, setLastEditedTarget] = useState<SelectedElementKey | null>(null)
   const [lastEditedTick, setLastEditedTick] = useState<number>(0)
+
+  const projectRef = useRef(project)
+  projectRef.current = project
+  const draftSiteRef = useRef(draftSite)
+  draftSiteRef.current = draftSite
+  const pendingDraftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const clearPendingDraftTimer = useCallback(() => {
+    if (pendingDraftTimerRef.current) {
+      clearTimeout(pendingDraftTimerRef.current)
+      pendingDraftTimerRef.current = null
+    }
+  }, [])
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg)
@@ -89,7 +107,7 @@ export const AIBuilderApp: React.FC = () => {
 
   useEffect(() => {
     if (!toastMessage) return
-    const t = setTimeout(() => setToastMessage(null), 3200)
+    const t = setTimeout(() => setToastMessage(null), 3400)
     return () => clearTimeout(t)
   }, [toastMessage])
 
@@ -97,17 +115,18 @@ export const AIBuilderApp: React.FC = () => {
     setHasAIKey(hasGeminiApiKey())
   }, [])
 
-  // Load saved state v4 from localStorage
+  // Load saved state v5 (or migrate v4) from localStorage
   useEffect(() => {
     try {
-      const saved = window.localStorage.getItem(STORAGE_KEY)
-      if (saved) {
-        const parsed = JSON.parse(saved) as ProjectState
-        if (parsed && parsed.version === 4 && parsed.branches?.principal) {
-          setProject(parsed)
-          if (parsed.currentStep === 5 && parsed.isPublished) {
-            setPreviewMode('customer')
-          }
+      const rawV5 = window.localStorage.getItem(STORAGE_KEY_V5)
+      const rawV4 = window.localStorage.getItem(LEGACY_STORAGE_KEY_V4)
+      const restored = deserializeProjectFromStorage(rawV5, rawV4)
+      if (restored) {
+        setProject(restored)
+        const node = getCurrentVersionNode(restored)
+        setDraftSite(cloneBranchSite(node.snapshot))
+        if (restored.activeTab === 'publish' && restored.isPublished) {
+          setPreviewMode('customer')
         }
       }
     } catch (err) {
@@ -117,117 +136,230 @@ export const AIBuilderApp: React.FC = () => {
     }
   }, [])
 
+  // Persist project state cleanly with media deduplication
   useEffect(() => {
     if (!isHydrated) return
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(project))
+      const serialized = serializeProjectForStorage(project)
+      window.localStorage.setItem(STORAGE_KEY_V5, serialized)
     } catch (err) {
       console.warn('Could not persist project state:', err)
     }
   }, [project, isHydrated])
 
+  // Notify gaze tracker of active workspace area
   useEffect(() => {
     if (typeof window === 'undefined') return
+    const stepNum = project.compareMode ? 4 : TAB_TO_GAZE_STEP[project.activeTab] || 1
     window.dispatchEvent(
-      new CustomEvent('makit:gaze-step', { detail: { step: project.currentStep } })
+      new CustomEvent('makit:gaze-step', { detail: { step: stepNum } })
     )
-  }, [project.currentStep])
+  }, [project.activeTab, project.compareMode])
 
-  const activeBranchState: BranchSiteState =
-    project.activeBranch === 'alternativa' && project.branches.alternativa
-      ? project.branches.alternativa
-      : project.branches.principal
+  useEffect(() => {
+    return () => clearPendingDraftTimer()
+  }, [clearPendingDraftTimer])
 
-  const resolvedSlug = project.customSlug || slugifyBusinessName(activeBranchState.businessName)
-  const fullDomain = `${resolvedSlug}${project.domainExtension}`
-
-  const triggerPulse = (target?: SelectedElementKey) => {
+  const triggerPulse = useCallback((target?: SelectedElementKey) => {
     if (!target) return
     setLastEditedTarget(target)
     setLastEditedTick((t) => t + 1)
-  }
+  }, [])
 
-  const updateActiveBranchState = useCallback(
+  const activeBranch = getActiveBranch(project)
+  const currentVersionNode = getCurrentVersionNode(project)
+
+  const resolvedSlug =
+    project.customSlug || slugifyBusinessName(draftSite.businessName)
+  const fullDomain = `${resolvedSlug}${project.domainExtension}`
+
+  // Core version-committing helper
+  const commitSiteVersion = useCallback(
     (
-      updater: (prev: BranchSiteState) => BranchSiteState,
-      options?: { recordUndo?: boolean; pulseTarget?: SelectedElementKey }
+      nextSite: BranchSiteState,
+      meta: {
+        label: string
+        summary?: string
+        source: 'ai-chat' | 'ai-action' | 'manual'
+        target?: SelectedElementKey | 'wholePage'
+        coalesceInPlace?: boolean
+        extraMessages?: ChatMessage[]
+        pulseTarget?: SelectedElementKey
+      }
     ) => {
-      setProject((prev) => {
-        const isAlt = prev.activeBranch === 'alternativa' && prev.branches.alternativa
-        const currentBranch = isAlt ? prev.branches.alternativa! : prev.branches.principal
-        const updatedBranch = updater(cloneBranch(currentBranch))
+      clearPendingDraftTimer()
+      const currentProj = projectRef.current
+      const currentNode = getCurrentVersionNode(currentProj)
+      if (
+        !meta.extraMessages &&
+        isSameSiteContent(nextSite, currentNode.snapshot)
+      ) {
+        return null
+      }
 
-        if (options?.recordUndo) {
-          setUndoStack((u) => [...u.slice(-29), cloneBranch(currentBranch)])
-          setRedoStack([])
-        }
-
-        const nextSlug =
-          !slugEditedManually && updatedBranch.businessName !== currentBranch.businessName
-            ? slugifyBusinessName(updatedBranch.businessName)
-            : prev.customSlug
-
-        return {
-          ...prev,
-          customSlug: nextSlug,
-          branches: {
-            principal: isAlt ? prev.branches.principal : updatedBranch,
-            alternativa: isAlt ? updatedBranch : prev.branches.alternativa
-          }
-        }
+      const result = commitVersion(currentProj, nextSite, {
+        label: meta.label,
+        summary: meta.summary,
+        source: meta.source,
+        targetElement: meta.target,
+        coalesceInPlace: meta.coalesceInPlace,
+        extraMessages: meta.extraMessages,
+        slugEditedManually
       })
 
-      if (options?.pulseTarget) {
-        triggerPulse(options.pulseTarget)
+      projectRef.current = result.project
+      draftSiteRef.current = cloneBranchSite(result.committedNode.snapshot)
+      setProject(result.project)
+      setDraftSite(draftSiteRef.current)
+      setForwardVersionStack([])
+
+      if (meta.pulseTarget) {
+        triggerPulse(meta.pulseTarget)
+      } else if (meta.target && meta.target !== 'wholePage') {
+        triggerPulse(meta.target)
       }
+
+      if (result.forkedBranch && result.forkedFromSeq) {
+        showToast(
+          `🌿 Nueva rama "${result.forkedBranch.name}" creada desde v${result.forkedFromSeq} (original conservada)`
+        )
+      }
+
+      return result
     },
-    [slugEditedManually]
+    [clearPendingDraftTimer, slugEditedManually, triggerPulse, showToast]
   )
 
-  const handleUndo = useCallback(() => {
-    if (undoStack.length === 0) return
-    const previousSnapshot = undoStack[undoStack.length - 1]
-    setUndoStack((u) => u.slice(0, -1))
-    setRedoStack((r) => [...r, cloneBranch(activeBranchState)])
+  const handleCommitDraft = useCallback(
+    (label: string, target?: SelectedElementKey | 'wholePage') => {
+      clearPendingDraftTimer()
+      const currentNode = getCurrentVersionNode(projectRef.current)
+      if (isSameSiteContent(draftSiteRef.current, currentNode.snapshot)) return
+      commitSiteVersion(draftSiteRef.current, {
+        label,
+        source: 'manual',
+        target
+      })
+    },
+    [clearPendingDraftTimer, commitSiteVersion]
+  )
 
-    setProject((prev) => {
-      const isAlt = prev.activeBranch === 'alternativa' && prev.branches.alternativa
-      return {
-        ...prev,
-        branches: {
-          principal: isAlt ? prev.branches.principal : cloneBranch(previousSnapshot),
-          alternativa: isAlt ? cloneBranch(previousSnapshot) : prev.branches.alternativa
-        }
+  const handleUpdateDraftFields = useCallback(
+    (updates: Partial<BranchSiteState>, commitLabel?: string) => {
+      const next = cloneBranchSite({ ...draftSiteRef.current, ...updates })
+      draftSiteRef.current = next
+      setDraftSite(next)
+
+      if (commitLabel) {
+        commitSiteVersion(next, {
+          label: commitLabel,
+          source: 'manual',
+          target: selectedElement || 'wholePage'
+        })
+      } else {
+        clearPendingDraftTimer()
+        pendingDraftTimerRef.current = setTimeout(() => {
+          const cur = getCurrentVersionNode(projectRef.current)
+          if (!isSameSiteContent(draftSiteRef.current, cur.snapshot)) {
+            commitSiteVersion(draftSiteRef.current, {
+              label: 'Edición manual',
+              source: 'manual',
+              target: selectedElement || 'wholePage',
+              coalesceInPlace: true
+            })
+          }
+        }, 1600)
       }
-    })
-    showToast('↶ Cambio deshecho')
-  }, [undoStack, activeBranchState, showToast])
+    },
+    [clearPendingDraftTimer, commitSiteVersion, selectedElement]
+  )
+
+  const handleUpdateDesignDirect = useCallback(
+    (designUpdates: Partial<BranchSiteState['design']>, label?: string) => {
+      const prev = draftSiteRef.current
+      const next: BranchSiteState = cloneBranchSite({
+        ...prev,
+        design: { ...prev.design, ...designUpdates }
+      })
+      draftSiteRef.current = next
+      setDraftSite(next)
+      commitSiteVersion(next, {
+        label: label || 'Cambio de diseño',
+        source: 'manual',
+        target: selectedElement || 'heroTitle',
+        coalesceInPlace: true,
+        pulseTarget: selectedElement || 'heroTitle'
+      })
+    },
+    [commitSiteVersion, selectedElement]
+  )
+
+  // Version tree navigation
+  const handleSelectVersion = useCallback(
+    (versionId: string) => {
+      clearPendingDraftTimer()
+      const nextProj = selectVersion(projectRef.current, versionId)
+      const targetNode = getCurrentVersionNode(nextProj)
+      const nextSnap = cloneBranchSite(targetNode.snapshot)
+      projectRef.current = nextProj
+      draftSiteRef.current = nextSnap
+      setProject(nextProj)
+      setDraftSite(nextSnap)
+      setSelectedElement(null)
+    },
+    [clearPendingDraftTimer]
+  )
+
+  const canUndo = Boolean(
+    currentVersionNode.parentId && project.versions[currentVersionNode.parentId]
+  )
+  const nextChildNode = getNextChildInBranch(project, currentVersionNode.id)
+  const canRedo = forwardVersionStack.length > 0 || Boolean(nextChildNode)
+
+  const handleUndo = useCallback(() => {
+    const curNode = getCurrentVersionNode(projectRef.current)
+    if (!curNode.parentId || !projectRef.current.versions[curNode.parentId]) return
+    clearPendingDraftTimer()
+    const parentId = curNode.parentId
+    setForwardVersionStack((prev) => [...prev, curNode.id])
+    const nextProj = selectVersion(projectRef.current, parentId)
+    const targetNode = getCurrentVersionNode(nextProj)
+    const nextSnap = cloneBranchSite(targetNode.snapshot)
+    projectRef.current = nextProj
+    draftSiteRef.current = nextSnap
+    setProject(nextProj)
+    setDraftSite(nextSnap)
+    showToast(`↶ Viendo v${targetNode.seq} (${targetNode.label})`)
+  }, [clearPendingDraftTimer, showToast])
 
   const handleRedo = useCallback(() => {
-    if (redoStack.length === 0) return
-    const nextSnapshot = redoStack[redoStack.length - 1]
-    setRedoStack((r) => r.slice(0, -1))
-    setUndoStack((u) => [...u.slice(-29), cloneBranch(activeBranchState)])
-
-    setProject((prev) => {
-      const isAlt = prev.activeBranch === 'alternativa' && prev.branches.alternativa
-      return {
-        ...prev,
-        branches: {
-          principal: isAlt ? prev.branches.principal : cloneBranch(nextSnapshot),
-          alternativa: isAlt ? cloneBranch(nextSnapshot) : prev.branches.alternativa
-        }
-      }
-    })
-    showToast('↷ Cambio rehecho')
-  }, [redoStack, activeBranchState, showToast])
+    const curNode = getCurrentVersionNode(projectRef.current)
+    let targetId: string | null = null
+    if (forwardVersionStack.length > 0) {
+      targetId = forwardVersionStack[forwardVersionStack.length - 1]
+      setForwardVersionStack((prev) => prev.slice(0, -1))
+    } else {
+      const child = getNextChildInBranch(projectRef.current, curNode.id)
+      if (child) targetId = child.id
+    }
+    if (!targetId || !projectRef.current.versions[targetId]) return
+    clearPendingDraftTimer()
+    const nextProj = selectVersion(projectRef.current, targetId)
+    const targetNode = getCurrentVersionNode(nextProj)
+    const nextSnap = cloneBranchSite(targetNode.snapshot)
+    projectRef.current = nextProj
+    draftSiteRef.current = nextSnap
+    setProject(nextProj)
+    setDraftSite(nextSnap)
+    showToast(`↷ Viendo v${targetNode.seq} (${targetNode.label})`)
+  }, [clearPendingDraftTimer, forwardVersionStack, showToast])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA') return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
-        if (undoStack.length > 0) {
+        if (canUndo) {
           e.preventDefault()
           handleUndo()
         }
@@ -235,7 +367,7 @@ export const AIBuilderApp: React.FC = () => {
         (e.ctrlKey || e.metaKey) &&
         (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))
       ) {
-        if (redoStack.length > 0) {
+        if (canRedo) {
           e.preventDefault()
           handleRedo()
         }
@@ -243,82 +375,312 @@ export const AIBuilderApp: React.FC = () => {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [handleUndo, handleRedo, undoStack.length, redoStack.length])
+  }, [handleUndo, handleRedo, canUndo, canRedo])
 
-  // Replace entire active branch (after Gemini tool loop runs)
-  const handleReplaceActiveBranch = (
-    nextBranch: BranchSiteState,
-    pulseTarget?: SelectedElementKey
-  ) => {
-    updateActiveBranchState(() => cloneBranch(nextBranch), {
-      recordUndo: true,
-      pulseTarget
+  // Explicit fork from current version node
+  const handleForkFromCurrent = useCallback(() => {
+    clearPendingDraftTimer()
+    const currentProj = projectRef.current
+    const curNode = getCurrentVersionNode(currentProj)
+    const forked = forkBranch(currentProj, {
+      fromVersionId: curNode.id,
+      customSite: draftSiteRef.current,
+      label: `Rama desde v${curNode.seq}`
     })
-  }
+    const nextSnap = cloneBranchSite(forked.newNode.snapshot)
+    projectRef.current = forked.project
+    draftSiteRef.current = nextSnap
+    setProject(forked.project)
+    setDraftSite(nextSnap)
+    setForwardVersionStack([])
+    showToast(`🌿 Nueva rama "${forked.newBranch.name}" creada desde v${curNode.seq}`)
+  }, [clearPendingDraftTimer, showToast])
 
-  // Catalog CRUD (no canned starter items!)
-  const handleAddCatalogItem = (prefill?: Partial<CatalogItem>) => {
-    const nextIdx = activeBranchState.items.length + 1
-    const singular = activeBranchState.itemSingular || 'producto'
+  const handleForkWithAISite = useCallback(
+    (customSite: BranchSiteState, reason: string) => {
+      clearPendingDraftTimer()
+      const currentProj = projectRef.current
+      const curNode = getCurrentVersionNode(currentProj)
+      const forked = forkBranch(currentProj, {
+        fromVersionId: curNode.id,
+        customSite,
+        label: 'Propuesta IA',
+        summary: reason,
+        source: 'ai-action'
+      })
+      const nextProj: ProjectState = {
+        ...forked.project,
+        compareMode: true,
+        compareBranchIds: [currentProj.activeBranchId, forked.newBranch.id]
+      }
+      const nextSnap = cloneBranchSite(forked.newNode.snapshot)
+      projectRef.current = nextProj
+      draftSiteRef.current = nextSnap
+      setProject(nextProj)
+      setDraftSite(nextSnap)
+      setForwardVersionStack([])
+      showToast(`🌿 ${forked.newBranch.name} creada con IA para comparar`)
+    },
+    [clearPendingDraftTimer, showToast]
+  )
 
-    const newItem: CatalogItem = {
-      id: `item-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
-      name: prefill?.name || `Nuevo ${singular} ${nextIdx}`,
-      price: prefill?.price ?? 0,
-      wholesalePrice: null,
-      wholesaleLabel: '',
-      description: prefill?.description || '',
-      image: prefill?.image || 'emoji:✨',
-      category: prefill?.category || activeBranchState.categories[0] || 'General',
-      isFeatured: Boolean(prefill?.isFeatured)
-    }
+  const handleSwitchBranch = useCallback(
+    (branchId: string) => {
+      clearPendingDraftTimer()
+      const branch = projectRef.current.branches.find((b) => b.id === branchId)
+      if (!branch) return
+      const nextProj = selectVersion(projectRef.current, branch.headVersionId)
+      const headNode = getCurrentVersionNode(nextProj)
+      const nextSnap = cloneBranchSite(headNode.snapshot)
+      projectRef.current = nextProj
+      draftSiteRef.current = nextSnap
+      setProject(nextProj)
+      setDraftSite(nextSnap)
+      setSelectedElement(null)
+      setForwardVersionStack([])
+      showToast(`🌿 Viendo ${branch.name} (v${headNode.seq})`)
+    },
+    [clearPendingDraftTimer, showToast]
+  )
 
-    updateActiveBranchState(
-      (prev) => ({ ...prev, items: [...prev.items, newItem] }),
-      { recordUndo: true, pulseTarget: `item:${newItem.id}` }
-    )
-    showToast(`➕ ${singular} agregado`)
-    return newItem.id
-  }
+  const handleDeleteBranch = useCallback(
+    (branchId: string) => {
+      const target = projectRef.current.branches.find((b) => b.id === branchId)
+      if (!target || target.id === 'main') return
+      const confirmed = window.confirm(
+        `¿Eliminar la rama "${target.name}"? La rama Principal se mantendrá intacta.`
+      )
+      if (!confirmed) return
+      clearPendingDraftTimer()
+      const nextProj = deleteBranch(projectRef.current, branchId)
+      const node = getCurrentVersionNode(nextProj)
+      const nextSnap = cloneBranchSite(node.snapshot)
+      projectRef.current = nextProj
+      draftSiteRef.current = nextSnap
+      setProject(nextProj)
+      setDraftSite(nextSnap)
+      setForwardVersionStack([])
+      showToast(`🗑️ Rama "${target.name}" eliminada`)
+    },
+    [clearPendingDraftTimer, showToast]
+  )
+
+  const handlePromoteBranchToMain = useCallback(
+    (branchId: string) => {
+      clearPendingDraftTimer()
+      const nextProj = promoteBranchToMain(projectRef.current, branchId)
+      const node = getCurrentVersionNode(nextProj)
+      const nextSnap = cloneBranchSite(node.snapshot)
+      projectRef.current = nextProj
+      draftSiteRef.current = nextSnap
+      setProject(nextProj)
+      setDraftSite(nextSnap)
+      setForwardVersionStack([])
+      showToast('✓ ¡Versión elegida guardada en Principal!')
+    },
+    [clearPendingDraftTimer, showToast]
+  )
+
+  const handleToggleCompareMode = useCallback(() => {
+    setProject((prev) => {
+      if (prev.branches.length < 2) return prev
+      const nextMode = !prev.compareMode
+      const other =
+        prev.branches.find((b) => b.id !== prev.activeBranchId) || prev.branches[1]
+      const defaultPair: [string, string] = [
+        prev.branches[0].id,
+        other.id === prev.branches[0].id ? prev.branches[1].id : other.id
+      ]
+      return {
+        ...prev,
+        compareMode: nextMode,
+        compareBranchIds: prev.compareBranchIds || defaultPair
+      }
+    })
+  }, [])
+
+  // Conversational Mini-Chat connected to Gemini
+  const handleSendChatMessage = useCallback(
+    async (text: string): Promise<boolean> => {
+      const trimmed = text.trim()
+      if (!trimmed) return false
+      clearPendingDraftTimer()
+
+      const currentProj = projectRef.current
+      const curBranch = getActiveBranch(currentProj)
+      const curNode = getCurrentVersionNode(currentProj)
+      const atTip = isAtBranchTip(currentProj)
+      const baseSite = cloneBranchSite(draftSiteRef.current)
+      const targetAtSend = selectedElement
+
+      const historyForAI = atTip
+        ? curBranch.messages
+        : curBranch.messages.filter((m) => m.createdAt <= curNode.createdAt)
+
+      const userMsg: ChatMessage = {
+        id: `msg-u-${Date.now().toString(36)}`,
+        role: 'user',
+        text: trimmed,
+        createdAt: Date.now(),
+        targetElement: targetAtSend || 'wholePage'
+      }
+
+      setAiError(null)
+      setAiBusyLabel('Makit IA está diseñando tu cambio en vivo...')
+      setIsAIBuilding(true)
+
+      try {
+        const res = await chatWithMakitAI({
+          userMessage: trimmed,
+          branch: baseSite,
+          selectedElement: targetAtSend,
+          chatHistory: historyForAI
+        })
+
+        const assistantMsg: ChatMessage = {
+          id: `msg-a-${Date.now().toString(36)}`,
+          role: 'assistant',
+          text: res.reply,
+          createdAt: Date.now(),
+          targetElement: targetAtSend || 'wholePage',
+          appliedChanges: res.appliedLabels,
+          suggestions: res.suggestions
+        }
+
+        const siteChanged =
+          res.appliedTools.length > 0 || !isSameSiteContent(baseSite, res.branch)
+
+        if (siteChanged) {
+          const commitRes = commitSiteVersion(res.branch, {
+            label: res.versionLabel,
+            summary: res.appliedLabels.join(', '),
+            source: 'ai-chat',
+            target: targetAtSend || 'wholePage',
+            extraMessages: [userMsg, assistantMsg],
+            pulseTarget: res.pulseTarget
+          })
+
+          if (commitRes && !commitRes.forkedBranch) {
+            showToast(
+              res.appliedLabels.length > 0
+                ? `✨ Actualizado: ${res.appliedLabels.join(', ')}`
+                : '✨ Cambios aplicados en vivo'
+            )
+          }
+        } else {
+          setProject((prev) => {
+            const nextProj = appendMessagesToBranch(prev, curBranch.id, [
+              userMsg,
+              assistantMsg
+            ])
+            projectRef.current = nextProj
+            return nextProj
+          })
+        }
+        return true
+      } catch (err) {
+        if (err instanceof GeminiNotConfiguredError) {
+          setShowKeyModal(true)
+        } else {
+          setAiError(err instanceof Error ? err.message : 'Error al conversar con Gemini IA.')
+        }
+        return false
+      } finally {
+        setAiBusyLabel(null)
+        setIsAIBuilding(false)
+      }
+    },
+    [clearPendingDraftTimer, selectedElement, commitSiteVersion, showToast]
+  )
+
+  // Catalog CRUD
+  const handleAddCatalogItem = useCallback(
+    (prefill?: Partial<CatalogItem>): string => {
+      const prev = draftSiteRef.current
+      const nextIdx = prev.items.length + 1
+      const singular = prev.itemSingular || 'producto'
+
+      const newItem: CatalogItem = {
+        id: `item-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+        name: prefill?.name || `Nuevo ${singular} ${nextIdx}`,
+        price: prefill?.price ?? 0,
+        wholesalePrice: null,
+        wholesaleLabel: '',
+        description: prefill?.description || '',
+        image: prefill?.image || 'emoji:✨',
+        category: prefill?.category || prev.categories[0] || 'General',
+        isFeatured: Boolean(prefill?.isFeatured)
+      }
+
+      const next = cloneBranchSite({ ...prev, items: [...prev.items, newItem] })
+      draftSiteRef.current = next
+      setDraftSite(next)
+      commitSiteVersion(next, {
+        label: `+ ${newItem.name.slice(0, 20)}`,
+        source: 'manual',
+        target: `item:${newItem.id}`,
+        pulseTarget: `item:${newItem.id}`
+      })
+      showToast(`➕ ${singular} agregado`)
+      return newItem.id
+    },
+    [commitSiteVersion, showToast]
+  )
 
   const handleAddBlankItemFromCanvas = () => {
     const newId = handleAddCatalogItem()
     setSelectedElement(`item:${newId}`)
-    if (project.currentStep !== 2 && project.currentStep !== 3) {
-      setProject((prev) => ({ ...prev, currentStep: 3 }))
-    }
+    setProject((prev) => ({ ...prev, activeTab: 'chat', compareMode: false }))
   }
 
-  const handleUpdateCatalogItem = (
-    index: number,
-    updates: Partial<CatalogItem>,
-    recordUndo = false
-  ) => {
-    updateActiveBranchState(
-      (prev) => {
-        const nextItems = [...prev.items]
-        if (nextItems[index]) {
-          nextItems[index] = { ...nextItems[index], ...updates }
-        }
-        return { ...prev, items: nextItems }
-      },
-      { recordUndo }
-    )
-  }
+  const handleUpdateCatalogItem = useCallback(
+    (
+      index: number,
+      updates: Partial<CatalogItem>,
+      commitNow = false,
+      commitLabel?: string
+    ) => {
+      const prev = draftSiteRef.current
+      const nextItems = [...prev.items]
+      if (!nextItems[index]) return
+      nextItems[index] = { ...nextItems[index], ...updates }
+      const next = cloneBranchSite({ ...prev, items: nextItems })
+      draftSiteRef.current = next
+      setDraftSite(next)
 
-  const handleDeleteCatalogItem = (index: number) => {
-    updateActiveBranchState(
-      (prev) => ({
+      if (commitNow) {
+        commitSiteVersion(next, {
+          label: commitLabel || `Editado: ${nextItems[index].name.slice(0, 18)}`,
+          source: 'manual',
+          target: `item:${nextItems[index].id}`
+        })
+      }
+    },
+    [commitSiteVersion]
+  )
+
+  const handleDeleteCatalogItem = useCallback(
+    (index: number) => {
+      const prev = draftSiteRef.current
+      const removed = prev.items[index]
+      const next = cloneBranchSite({
         ...prev,
         items: prev.items.filter((_, idx) => idx !== index)
-      }),
-      { recordUndo: true }
-    )
-    showToast('🗑️ Ítem quitado')
-  }
+      })
+      draftSiteRef.current = next
+      setDraftSite(next)
+      commitSiteVersion(next, {
+        label: removed ? `Quitado: ${removed.name.slice(0, 16)}` : 'Ítem quitado',
+        source: 'manual',
+        target: 'catalogSection'
+      })
+      showToast('🗑️ Ítem quitado')
+    },
+    [commitSiteVersion, showToast]
+  )
 
   const handleDeleteItemFromCanvas = (itemId: string) => {
-    const idx = activeBranchState.items.findIndex((i) => i.id === itemId)
+    const idx = draftSiteRef.current.items.findIndex((i) => i.id === itemId)
     if (idx >= 0) {
       handleDeleteCatalogItem(idx)
       if (selectedElement === `item:${itemId}`) {
@@ -329,77 +691,62 @@ export const AIBuilderApp: React.FC = () => {
 
   const handleMoveCatalogItem = (index: number, direction: 'up' | 'down') => {
     const targetIdx = direction === 'up' ? index - 1 : index + 1
-    updateActiveBranchState(
-      (prev) => {
-        if (targetIdx < 0 || targetIdx >= prev.items.length) return prev
-        const copy = [...prev.items]
-        const [moved] = copy.splice(index, 1)
-        copy.splice(targetIdx, 0, moved)
-        return { ...prev, items: copy }
-      },
-      { recordUndo: true }
-    )
-  }
-
-  const handleDirectUpdate = (
-    updates: Partial<BranchSiteState>,
-    target?: SelectedElementKey,
-    recordUndo = true
-  ) => {
-    updateActiveBranchState(
-      (prev) => ({ ...prev, ...updates }),
-      { recordUndo, pulseTarget: target }
-    )
-  }
-
-  const handleUpdateDesignDirect = (
-    designUpdates: Partial<BranchSiteState['design']>,
-    recordUndo = true
-  ) => {
-    updateActiveBranchState(
-      (prev) => ({
-        ...prev,
-        design: { ...prev.design, ...designUpdates }
-      }),
-      { recordUndo, pulseTarget: selectedElement || 'heroTitle' }
-    )
+    const prev = draftSiteRef.current
+    if (targetIdx < 0 || targetIdx >= prev.items.length) return
+    const copy = [...prev.items]
+    const [moved] = copy.splice(index, 1)
+    copy.splice(targetIdx, 0, moved)
+    const next = cloneBranchSite({ ...prev, items: copy })
+    draftSiteRef.current = next
+    setDraftSite(next)
+    commitSiteVersion(next, {
+      label: 'Orden de catálogo',
+      source: 'manual',
+      target: 'catalogSection'
+    })
   }
 
   const handleToggleFeaturedItem = (itemId: string) => {
-    updateActiveBranchState(
-      (prev) => ({
-        ...prev,
-        items: prev.items.map((item) =>
-          item.id === itemId
-            ? {
-                ...item,
-                isFeatured: !item.isFeatured,
-                badge: !item.isFeatured ? prev.featuredBadge : undefined
-              }
-            : item
-        )
-      }),
-      { recordUndo: true, pulseTarget: `item:${itemId}` }
-    )
+    const prev = draftSiteRef.current
+    const targetItem = prev.items.find((i) => i.id === itemId)
+    const next = cloneBranchSite({
+      ...prev,
+      items: prev.items.map((item) =>
+        item.id === itemId
+          ? {
+              ...item,
+              isFeatured: !item.isFeatured,
+              badge: !item.isFeatured ? prev.featuredBadge : undefined
+            }
+          : item
+      )
+    })
+    draftSiteRef.current = next
+    setDraftSite(next)
+    commitSiteVersion(next, {
+      label: targetItem ? `Destacado: ${targetItem.name.slice(0, 16)}` : 'Destacado',
+      source: 'manual',
+      target: `item:${itemId}`,
+      pulseTarget: `item:${itemId}`
+    })
     showToast('⭐ Destacado actualizado')
   }
 
   const handleAddOrShowSection = (sec: SectionKey) => {
-    updateActiveBranchState(
-      (prev) => {
-        const order: SectionKey[] = prev.sectionOrder.includes(sec)
-          ? [...prev.sectionOrder]
-          : sec === 'promoBanner'
-          ? [sec, ...prev.sectionOrder]
-          : [...prev.sectionOrder.filter((s) => s !== 'contact'), sec, 'contact']
-        return {
-          ...prev,
-          sectionOrder: order,
-          hiddenSections: prev.hiddenSections.filter((s) => s !== sec)
-        }
-      },
-      { recordUndo: true }
-    )
+    const prev = draftSiteRef.current
+    const order: SectionKey[] = prev.sectionOrder.includes(sec)
+      ? [...prev.sectionOrder]
+      : sec === 'promoBanner'
+      ? [sec, ...prev.sectionOrder]
+      : [...prev.sectionOrder.filter((s) => s !== 'contact'), sec, 'contact']
+    const next = cloneBranchSite({
+      ...prev,
+      sectionOrder: order,
+      hiddenSections: prev.hiddenSections.filter((s) => s !== sec)
+    })
+    draftSiteRef.current = next
+    setDraftSite(next)
+
     const mapKey: Record<SectionKey, SelectedElementKey> = {
       promoBanner: 'promoBanner',
       hero: 'heroSection',
@@ -409,85 +756,52 @@ export const AIBuilderApp: React.FC = () => {
       testimonials: 'testimonialsSection',
       contact: 'contactSection'
     }
-    setSelectedElement(mapKey[sec])
-    setProject((prev) => ({ ...prev, currentStep: 3 }))
+    const target = mapKey[sec]
+    commitSiteVersion(next, {
+      label: '+ Sección agregada',
+      source: 'manual',
+      target,
+      pulseTarget: target
+    })
+    setSelectedElement(target)
     showToast('✓ Sección agregada a tu web')
+  }
+
+  const handleDirectPreviewUpdate = (
+    updates: Partial<BranchSiteState>,
+    target?: SelectedElementKey
+  ) => {
+    const next = cloneBranchSite({ ...draftSiteRef.current, ...updates })
+    draftSiteRef.current = next
+    setDraftSite(next)
+    commitSiteVersion(next, {
+      label: 'Edición directa',
+      source: 'manual',
+      target: target || 'wholePage',
+      pulseTarget: target
+    })
   }
 
   const handleSelectPreviewElement = (el: SelectedElementKey | null) => {
     setSelectedElement(el)
-    if (el !== null && project.currentStep < 3) {
-      setProject((prev) => ({ ...prev, currentStep: 3 }))
-    }
   }
 
-  const handleOpenAlternativeBranch = (
-    customBranch?: BranchSiteState,
-    reason?: string
-  ) => {
-    const nextAlt = customBranch
-      ? cloneBranch(customBranch)
-      : cloneBranch(project.branches.principal)
+  const handleOpenChatForElement = (el: SelectedElementKey) => {
+    setSelectedElement(el)
+    setProject((prev) => ({ ...prev, activeTab: 'chat', compareMode: false }))
+    setMobileTab('companion')
+    setFocusChatTick((t) => t + 1)
+  }
 
-    setUndoStack([])
-    setRedoStack([])
+  const handleSwitchTab = (tab: WorkspaceTab) => {
     setProject((prev) => ({
       ...prev,
-      currentStep: 4,
-      hasAlternativeBranch: true,
-      activeBranch: 'alternativa',
-      branches: {
-        ...prev.branches,
-        alternativa: nextAlt
-      }
+      activeTab: tab,
+      compareMode: false
     }))
-    showToast(reason ? '🌿 Rama Alternativa moldeada con IA' : '🌿 Rama Alternativa abierta')
-  }
-
-  const handlePromoteAlternativeToPrincipal = () => {
-    if (!project.branches.alternativa) return
-    const winningAlt = cloneBranch(project.branches.alternativa)
-    const previousPrincipal = cloneBranch(project.branches.principal)
-
-    setUndoStack([])
-    setRedoStack([])
-    setProject((prev) => ({
-      ...prev,
-      activeBranch: 'principal',
-      branches: {
-        principal: winningAlt,
-        alternativa: previousPrincipal
-      }
-    }))
-    showToast('✓ ¡Versión ganadora movida a Rama Principal!')
-  }
-
-  const handleSwitchBranch = (branch: ActiveBranch) => {
-    if (branch === 'alternativa' && !project.branches.alternativa) {
-      handleGoToStep(4)
-      return
-    }
-    setUndoStack([])
-    setRedoStack([])
-    setSelectedElement(null)
-    setProject((prev) => ({ ...prev, activeBranch: branch }))
-    showToast(
-      branch === 'alternativa'
-        ? '🌿 Viendo Rama Alternativa'
-        : '🟣 Viendo Rama Principal'
-    )
-  }
-
-  const handleGoToStep = (step: StepNumber) => {
-    if (step !== 3) setSelectedElement(null)
-    setProject((prev) => ({
-      ...prev,
-      currentStep: step
-    }))
-
-    if (step === 3) {
+    if (tab === 'design') {
       setPreviewMode('edit')
-    } else if (step === 5 && project.isPublished) {
+    } else if (tab === 'publish' && project.isPublished) {
       setPreviewMode('customer')
     }
   }
@@ -516,7 +830,7 @@ export const AIBuilderApp: React.FC = () => {
   }
 
   const handleCopyCatalogWhatsApp = async (): Promise<boolean> => {
-    const text = buildCatalogWhatsAppBroadcast(activeBranchState, fullDomain)
+    const text = buildCatalogWhatsAppBroadcast(draftSite, fullDomain)
     try {
       await navigator.clipboard.writeText(text)
       showToast('📋 Catálogo copiado para WhatsApp')
@@ -529,23 +843,68 @@ export const AIBuilderApp: React.FC = () => {
 
   const handleResetProject = () => {
     const confirmed = window.confirm(
-      '¿Seguro que deseas empezar un negocio nuevo? Se limpiará tu diseño y catálogo actuales.'
+      '¿Seguro que deseas empezar un negocio nuevo? Se limpiará tu historial de versiones, chat y catálogo actuales.'
     )
     if (!confirmed) return
 
+    clearPendingDraftTimer()
     try {
-      window.localStorage.removeItem(STORAGE_KEY)
+      window.localStorage.removeItem(STORAGE_KEY_V5)
+      window.localStorage.removeItem(LEGACY_STORAGE_KEY_V4)
     } catch {
       // ignore
     }
-    setUndoStack([])
-    setRedoStack([])
+    const fresh = createInitialProjectState(Date.now())
+    setForwardVersionStack([])
     setSlugEditedManually(false)
     setSelectedElement(null)
     setPreviewMode('edit')
-    setProject(createInitialProjectState())
+    setAiError(null)
+    setProject(fresh)
+    setDraftSite(cloneBranchSite(getCurrentVersionNode(fresh).snapshot))
     showToast('✨ Lienzo limpio para tu nuevo negocio')
   }
+
+  // Resolve branch pair for side-by-side comparison
+  const resolvedCompareIds: [string, string] = (() => {
+    if (project.branches.length < 2) return ['main', 'main']
+    if (
+      project.compareBranchIds &&
+      project.branches.some((b) => b.id === project.compareBranchIds![0]) &&
+      project.branches.some((b) => b.id === project.compareBranchIds![1])
+    ) {
+      return project.compareBranchIds
+    }
+    return [project.branches[0].id, project.branches[1].id]
+  })()
+
+  const comparePair =
+    project.branches.length >= 2
+      ? (() => {
+          const bL =
+            project.branches.find((b) => b.id === resolvedCompareIds[0]) ||
+            project.branches[0]
+          const bR =
+            project.branches.find((b) => b.id === resolvedCompareIds[1]) ||
+            project.branches[1]
+          return {
+            left: {
+              branch: bL,
+              site:
+                bL.id === activeBranch.id
+                  ? draftSite
+                  : project.versions[bL.headVersionId]?.snapshot || draftSite
+            },
+            right: {
+              branch: bR,
+              site:
+                bR.id === activeBranch.id
+                  ? draftSite
+                  : project.versions[bR.headVersionId]?.snapshot || draftSite
+            }
+          }
+        })()
+      : null
 
   return (
     <div className="min-h-screen bg-slate-100/90 text-slate-900 flex flex-col font-sans pb-16 lg:pb-0">
@@ -560,7 +919,7 @@ export const AIBuilderApp: React.FC = () => {
                 Makit · Tu Página Web con IA
               </span>
               <p className="text-xs text-slate-500 hidden sm:block">
-                Sin plantillas rígidas ni prompts · La IA moldea el diseño contigo en tiempo real
+                Chat guiado + edición en vivo + línea del tiempo de versiones sin saber de prompts
               </p>
             </div>
           </div>
@@ -602,22 +961,13 @@ export const AIBuilderApp: React.FC = () => {
 
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 space-y-5">
         <TopVersionGraph
-          currentStep={project.currentStep}
-          activeBranch={project.activeBranch}
-          hasAlternativeBranch={project.hasAlternativeBranch}
-          principalBranch={project.branches.principal}
-          alternativeBranch={project.branches.alternativa}
+          project={project}
+          activeSite={draftSite}
           domainDisplay={fullDomain}
-          isPublished={project.isPublished}
-          onSelectStep={handleGoToStep}
-          onSwitchBranch={handleSwitchBranch}
-          onOpenAlternativeBranch={() => {
-            if (!project.hasAlternativeBranch) {
-              handleGoToStep(4)
-            } else {
-              handleSwitchBranch('alternativa')
-            }
-          }}
+          onSelectVersion={handleSelectVersion}
+          onForkFromCurrent={handleForkFromCurrent}
+          onToggleCompareMode={handleToggleCompareMode}
+          onDeleteBranch={handleDeleteBranch}
         />
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
@@ -627,45 +977,46 @@ export const AIBuilderApp: React.FC = () => {
             }`}
           >
             <CenterWizardPanel
-              currentStep={project.currentStep}
-              activeBranch={project.activeBranch}
-              hasAlternativeBranch={project.hasAlternativeBranch}
-              activeBranchState={activeBranchState}
-              principalBranch={project.branches.principal}
-              alternativeBranch={project.branches.alternativa}
-              previewMode={previewMode}
+              project={project}
+              activeSite={draftSite}
               selectedElement={selectedElement}
               compareLayout={compareLayout}
-              domainExtension={project.domainExtension}
-              customSlug={resolvedSlug}
+              compareBranchIds={resolvedCompareIds}
               fullDomain={fullDomain}
-              isPublished={project.isPublished}
-              canUndo={undoStack.length > 0}
-              canRedo={redoStack.length > 0}
-              undoCount={undoStack.length}
-              redoCount={redoStack.length}
+              canUndo={canUndo}
+              canRedo={canRedo}
               hasAIKey={hasAIKey}
+              aiBusyLabel={aiBusyLabel}
+              aiError={aiError}
+              focusChatTick={focusChatTick}
+              onSetAIError={setAiError}
+              onSetAIBusyLabel={setAiBusyLabel}
+              onSetAIBuilding={setIsAIBuilding}
               onOpenKeyModal={() => setShowKeyModal(true)}
-              onUpdateBaseFields={(updates) =>
-                updateActiveBranchState((prev) => ({ ...prev, ...updates }))
-              }
-              onReplaceActiveBranch={handleReplaceActiveBranch}
+              onSwitchTab={handleSwitchTab}
+              onSendChatMessage={handleSendChatMessage}
+              onUpdateDraftFields={handleUpdateDraftFields}
+              onCommitDraft={handleCommitDraft}
+              onUpdateDesignDirect={handleUpdateDesignDirect}
+              onCommitSiteVersion={commitSiteVersion}
               onAddCatalogItem={handleAddCatalogItem}
               onUpdateCatalogItem={handleUpdateCatalogItem}
               onDeleteCatalogItem={handleDeleteCatalogItem}
               onMoveCatalogItem={handleMoveCatalogItem}
-              onUpdateBranchDirect={(updates, recordUndo = true) =>
-                handleDirectUpdate(updates, selectedElement || 'heroTitle', recordUndo)
-              }
-              onUpdateDesignDirect={handleUpdateDesignDirect}
               onSelectElement={handleSelectPreviewElement}
-              onTogglePreviewMode={setPreviewMode}
+              onSelectVersion={handleSelectVersion}
               onUndo={handleUndo}
               onRedo={handleRedo}
-              onOpenAlternativeBranch={handleOpenAlternativeBranch}
+              onForkWithAISite={handleForkWithAISite}
               onSwitchBranch={handleSwitchBranch}
-              onPromoteAlternativeToPrincipal={handlePromoteAlternativeToPrincipal}
+              onPromoteBranchToMain={handlePromoteBranchToMain}
+              onSetCompareMode={(enabled) =>
+                setProject((prev) => ({ ...prev, compareMode: enabled }))
+              }
               onSetCompareLayout={setCompareLayout}
+              onSetCompareBranchIds={(ids) =>
+                setProject((prev) => ({ ...prev, compareBranchIds: ids }))
+              }
               onSetDomainExtension={(ext) =>
                 setProject((prev) => ({ ...prev, domainExtension: ext }))
               }
@@ -676,9 +1027,7 @@ export const AIBuilderApp: React.FC = () => {
               onPublishWeb={handlePublishWeb}
               onCopyCatalogWhatsApp={handleCopyCatalogWhatsApp}
               onOpenPrintModal={() => setShowPrintModal(true)}
-              onGoToStep={handleGoToStep}
               onShowToast={showToast}
-              onSetAIBuilding={setIsAIBuilding}
             />
           </div>
 
@@ -688,27 +1037,25 @@ export const AIBuilderApp: React.FC = () => {
             }`}
           >
             <RightLivePreview
-              currentStep={project.currentStep}
-              activeBranch={project.activeBranch}
-              hasAlternativeBranch={project.hasAlternativeBranch}
-              activeBranchState={activeBranchState}
-              principalBranch={project.branches.principal}
-              alternativeBranch={project.branches.alternativa}
+              activeBranchMeta={activeBranch}
+              activeBranchState={draftSite}
+              currentVersionSeq={currentVersionNode.seq}
+              compareMode={project.compareMode}
+              compareLayout={compareLayout}
+              comparePair={comparePair}
               fullDomain={fullDomain}
               isPublished={project.isPublished}
               deviceView={deviceView}
               previewMode={previewMode}
               selectedElement={selectedElement}
-              compareLayout={compareLayout}
               lastEditedTarget={lastEditedTarget}
               lastEditedTick={lastEditedTick}
               isAIBuilding={isAIBuilding}
               onSetDeviceView={setDeviceView}
               onTogglePreviewMode={setPreviewMode}
               onSelectElement={handleSelectPreviewElement}
-              onDirectUpdate={(updates, target) =>
-                handleDirectUpdate(updates, target, true)
-              }
+              onOpenChatForElement={handleOpenChatForElement}
+              onDirectUpdate={handleDirectPreviewUpdate}
               onAddBlankItemFromCanvas={handleAddBlankItemFromCanvas}
               onDeleteItemFromCanvas={handleDeleteItemFromCanvas}
               onToggleFeaturedItem={handleToggleFeaturedItem}
@@ -732,8 +1079,8 @@ export const AIBuilderApp: React.FC = () => {
               : 'bg-slate-100 text-slate-700'
           }`}
         >
-          <Wand2 className="w-4 h-4" />
-          Guía IA
+          <MessageSquare className="w-4 h-4" />
+          Chat y Estudio
         </button>
         <button
           type="button"
@@ -750,13 +1097,13 @@ export const AIBuilderApp: React.FC = () => {
       </div>
 
       <footer className="bg-white border-t border-slate-200/80 py-3 px-6 text-center text-xs text-slate-500">
-        <p>Makit · Diseño visual libre moldeado por IA · Guardado automático</p>
+        <p>Makit · Diseño visual en vivo con Chat IA y línea de versiones · Guardado automático</p>
       </footer>
 
       <PrintCatalogModal
         isOpen={showPrintModal}
         onClose={() => setShowPrintModal(false)}
-        branch={activeBranchState}
+        branch={draftSite}
         fullDomain={fullDomain}
       />
 

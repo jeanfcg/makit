@@ -205,7 +205,7 @@ export function computeDynamicAudit(branch: BranchSiteState): AuditCheck[] {
           ? 'Todos tus ítems están listos para mostrar al cliente.'
           : 'Algunos ítems aún necesitan precio o descripción.',
       ok: totalItems > 0 && completeItems === totalItems,
-      fixStep: 2,
+      fixTab: 'catalog',
       canAutoFixWithAI: totalItems > 0 && missingDescriptions
     },
     {
@@ -221,9 +221,9 @@ export function computeDynamicAudit(branch: BranchSiteState): AuditCheck[] {
         : 'Número de WhatsApp incompleto (se necesitan 9 dígitos)',
       detail: hasValidWa
         ? 'Cada tarjeta genera mensajes listos para enviar con cantidad y detalle.'
-        : 'Completa los 9 dígitos de tu celular en Idea e Identidad para recibir pedidos reales.',
+        : 'Completa los 9 dígitos de tu celular en los datos del negocio para recibir pedidos reales.',
       ok: hasValidWa,
-      fixStep: 1
+      fixTab: 'chat'
     },
     {
       id: 'identity-featured',
@@ -236,7 +236,7 @@ export function computeDynamicAudit(branch: BranchSiteState): AuditCheck[] {
         ? 'Tus ítems destacados aparecen primero para vender más rápido.'
         : 'Tip: marca al menos 1 ítem como destacado para darle prioridad.',
       ok: hasName && hasSubtitle,
-      fixStep: hasName ? 2 : 1,
+      fixTab: hasName ? 'catalog' : 'chat',
       canAutoFixWithAI: !hasSubtitle
     }
   ]

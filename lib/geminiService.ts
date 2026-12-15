@@ -4,6 +4,7 @@ import {
   CardStyle,
   CatalogItem,
   CatalogLayout,
+  ChatMessage,
   FontScale,
   FontStyle,
   HeroLayout,
@@ -375,7 +376,7 @@ const MAKIT_DESIGN_TOOLS = [
   {
     name: 'set_color_palette',
     description:
-      'Define libremente toda la paleta de colores de la página web (fondos, tarjetas, portada/gradiente, textos y color de acento/botones) asegurando contraste legible.',
+      'Define o ajusta los colores de la página web (fondos, tarjetas, portada/gradiente, textos y color de acento/botones) asegurando contraste legible. Puedes enviar todos los colores o solo los que quieras cambiar.',
     parameters: {
       type: 'OBJECT',
       properties: {
@@ -392,14 +393,13 @@ const MAKIT_DESIGN_TOOLS = [
         mutedTextColor: { type: 'STRING', description: 'Hex del texto secundario.' },
         accentColor: { type: 'STRING', description: 'Hex vibrante principal para botones, precios y detalles.' },
         borderColor: { type: 'STRING', description: 'Hex suave para bordes.' }
-      },
-      required: ['pageBg', 'surfaceBg', 'heroBg', 'heroTextColor', 'textColor', 'accentColor']
+      }
     }
   },
   {
     name: 'set_layout_and_typography',
     description:
-      'Moldea la distribución visual, tipografía, redondez, estilo de tarjetas y espaciado de la página web.',
+      'Moldea la distribución visual, tipografía, redondez, estilo de tarjetas y espaciado de la página web. Puedes enviar solo las propiedades que quieras modificar.',
     parameters: {
       type: 'OBJECT',
       properties: {
@@ -437,8 +437,7 @@ const MAKIT_DESIGN_TOOLS = [
           type: 'BOOLEAN',
           description: 'Si las tarjetas tienen efecto de elevación suave.'
         }
-      },
-      required: ['heroLayout', 'catalogLayout', 'cardRadius', 'cardStyle', 'fontStyle']
+      }
     }
   },
   {
@@ -468,8 +467,22 @@ const MAKIT_DESIGN_TOOLS = [
     }
   },
   {
+    name: 'update_business_identity',
+    description:
+      'Actualiza el nombre comercial, giro/concepto, estilo o dirección/horario del negocio cuando el usuario lo indique.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        businessName: { type: 'STRING', description: 'Nombre del negocio.' },
+        businessConcept: { type: 'STRING', description: 'Qué vende o servicio ofrece.' },
+        personalityMood: { type: 'STRING', description: 'Estilo o sensación general.' },
+        addressOrHours: { type: 'STRING', description: 'Horario o dirección/zona de atención.' }
+      }
+    }
+  },
+  {
     name: 'update_hero_content',
-    description: 'Redacta o cambia la etiqueta superior, título principal, subtítulo y botón de la portada.',
+    description: 'Redacta o cambia la etiqueta superior, título principal, subtítulo y botón de la portada. Envía solo los campos que deseas actualizar.',
     parameters: {
       type: 'OBJECT',
       properties: {
@@ -478,20 +491,19 @@ const MAKIT_DESIGN_TOOLS = [
         heroSubtitle: { type: 'STRING', description: 'Subtítulo claro y vendedor (máximo 18 palabras).' },
         buttonText: { type: 'STRING', description: 'Texto del botón principal (2-4 palabras).' },
         secondaryButtonText: { type: 'STRING', description: 'Opcional, botón secundario corto o vacío.' }
-      },
-      required: ['heroTitle', 'heroSubtitle', 'buttonText']
+      }
     }
   },
   {
     name: 'set_promo_banner',
-    description: 'Configura la franja superior de anuncio o promoción.',
+    description: 'Configura y muestra la franja superior de anuncio o promoción.',
     parameters: {
       type: 'OBJECT',
       properties: {
         promoText: { type: 'STRING', description: 'Mensaje corto con 1 emoji para la barra superior.' },
         promoBgColor: { type: 'STRING', description: 'Color hex de fondo para la franja.' }
       },
-      required: ['promoText', 'promoBgColor']
+      required: ['promoText']
     }
   },
   {
@@ -518,7 +530,7 @@ const MAKIT_DESIGN_TOOLS = [
   },
   {
     name: 'set_story_section',
-    description: 'Redacta la sección de historia o sobre nosotros del negocio.',
+    description: 'Redacta y muestra la sección de historia o sobre nosotros del negocio.',
     parameters: {
       type: 'OBJECT',
       properties: {
@@ -530,7 +542,7 @@ const MAKIT_DESIGN_TOOLS = [
   },
   {
     name: 'set_testimonials',
-    description: 'Crea 2 opiniones realistas de ejemplo de clientes para inspirar confianza (editable por el dueño).',
+    description: 'Crea y muestra 2 opiniones realistas de ejemplo de clientes para inspirar confianza (editable por el dueño).',
     parameters: {
       type: 'OBJECT',
       properties: {
@@ -566,44 +578,128 @@ const MAKIT_DESIGN_TOOLS = [
           items: { type: 'STRING' },
           description: '2 a 4 categorías naturales para ordenar su catálogo.'
         }
-      },
-      required: ['catalogTitle', 'itemSingular', 'itemPlural', 'orderAction', 'categories']
+      }
     }
   },
   {
     name: 'set_contact_details',
-    description: 'Personaliza el título de contacto y métodos de pago sugeridos.',
+    description: 'Personaliza el título de contacto, horario/dirección o métodos de pago sugeridos.',
     parameters: {
       type: 'OBJECT',
       properties: {
         contactTitle: { type: 'STRING' },
+        addressOrHours: { type: 'STRING' },
         paymentMethods: {
           type: 'ARRAY',
           items: { type: 'STRING' }
         }
+      }
+    }
+  },
+  {
+    name: 'update_catalog_item',
+    description:
+      'Modifica un producto o servicio específico existente en el catálogo (nombre, precio, descripción, categoría o destacado).',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        itemId: { type: 'STRING', description: 'ID exacto del producto/servicio a modificar.' },
+        name: { type: 'STRING' },
+        price: { type: 'NUMBER', description: 'Precio en Soles (S/.).' },
+        description: { type: 'STRING' },
+        category: { type: 'STRING' },
+        isFeatured: { type: 'BOOLEAN' },
+        badge: { type: 'STRING' }
       },
-      required: ['contactTitle']
+      required: ['itemId']
+    }
+  },
+  {
+    name: 'add_catalog_items',
+    description:
+      'Agrega productos o servicios al catálogo SOLO cuando el usuario lo pida explícitamente en el chat (ej. "agrega una torta a 40 soles" o "pon 3 ejemplos de productos").',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        items: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              name: { type: 'STRING' },
+              price: { type: 'NUMBER' },
+              description: { type: 'STRING' },
+              category: { type: 'STRING' },
+              emoji: { type: 'STRING' },
+              isFeatured: { type: 'BOOLEAN' }
+            },
+            required: ['name', 'price', 'description']
+          }
+        }
+      },
+      required: ['items']
+    }
+  },
+  {
+    name: 'remove_catalog_item',
+    description: 'Elimina un ítem del catálogo SOLO cuando el usuario lo solicite explícitamente.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        itemId: { type: 'STRING' }
+      },
+      required: ['itemId']
     }
   }
+]
+
+const CORE_MOLD_TOOL_NAMES = [
+  'set_color_palette',
+  'set_layout_and_typography',
+  'configure_sections',
+  'update_business_identity',
+  'update_hero_content',
+  'set_promo_banner',
+  'set_highlights',
+  'set_story_section',
+  'set_testimonials',
+  'configure_catalog_vocabulary',
+  'set_contact_details'
 ]
 
 const TOOL_LABELS: Record<string, string> = {
   set_color_palette: 'paleta de colores',
   set_layout_and_typography: 'distribución y letra',
   configure_sections: 'secciones de la página',
+  update_business_identity: 'identidad del negocio',
   update_hero_content: 'portada y textos',
   set_promo_banner: 'franja de anuncio',
   set_highlights: 'puntos fuertes',
   set_story_section: 'historia del negocio',
   set_testimonials: 'opiniones',
   configure_catalog_vocabulary: 'estructura del catálogo',
-  set_contact_details: 'bloque de contacto'
+  set_contact_details: 'bloque de contacto',
+  update_catalog_item: 'producto del catálogo',
+  add_catalog_items: 'nuevos productos',
+  remove_catalog_item: 'catálogo actualizado'
 }
 
 function safeHex(val: unknown, fallback: string): string {
   if (typeof val !== 'string') return fallback
   const v = val.trim()
   return /^#[0-9a-fA-F]{3,8}$/.test(v) ? v : fallback
+}
+
+function inferBgContrast(bgValue: string, fallback: string): string {
+  const trimmed = bgValue.trim()
+  if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) {
+    return getContrastTextColor(trimmed)
+  }
+  const hexMatch = trimmed.match(/#[0-9a-fA-F]{6}/)
+  if (hexMatch) {
+    return getContrastTextColor(hexMatch[0])
+  }
+  return fallback
 }
 
 function applyToolCallToBranch(
@@ -628,24 +724,41 @@ function applyToolCallToBranch(
       const pageBg = safeHex(args.pageBg, next.design.pageBg)
       const surfaceBg = safeHex(args.surfaceBg, next.design.surfaceBg)
       const accentColor = safeHex(args.accentColor, next.design.accentColor)
-      const rawHeroBg = typeof args.heroBg === 'string' && args.heroBg.trim() ? args.heroBg.trim() : next.design.heroBg
+      const heroBgChanged =
+        typeof args.heroBg === 'string' && args.heroBg.trim().length > 0 && args.heroBg.trim() !== next.design.heroBg
+      const rawHeroBg =
+        typeof args.heroBg === 'string' && args.heroBg.trim()
+          ? args.heroBg.trim()
+          : next.design.heroBg
+
       const heroTextColor =
         typeof args.heroTextColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(args.heroTextColor.trim())
           ? args.heroTextColor.trim()
-          : rawHeroBg.startsWith('#')
-          ? getContrastTextColor(rawHeroBg)
+          : heroBgChanged
+          ? inferBgContrast(rawHeroBg, next.design.heroTextColor)
           : next.design.heroTextColor
 
+      const pageBgChanged = pageBg !== next.design.pageBg
       const textColor =
-        pageBg.length === 7
-          ? safeHex(args.textColor, getContrastTextColor(pageBg))
-          : safeHex(args.textColor, next.design.textColor)
+        typeof args.textColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(args.textColor.trim())
+          ? args.textColor.trim()
+          : pageBgChanged
+          ? getContrastTextColor(pageBg)
+          : next.design.textColor
 
-      const navbarBg = safeHex(args.navbarBg, surfaceBg)
+      const navbarBg =
+        typeof args.navbarBg === 'string'
+          ? safeHex(args.navbarBg, next.design.navbarBg)
+          : typeof args.surfaceBg === 'string'
+          ? surfaceBg
+          : next.design.navbarBg
+      const navbarChanged = navbarBg !== next.design.navbarBg
       const navbarTextColor =
-        navbarBg.length === 7
-          ? safeHex(args.navbarTextColor, getContrastTextColor(navbarBg))
-          : safeHex(args.navbarTextColor, textColor)
+        typeof args.navbarTextColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(args.navbarTextColor.trim())
+          ? args.navbarTextColor.trim()
+          : navbarChanged
+          ? getContrastTextColor(navbarBg)
+          : next.design.navbarTextColor
 
       next.design = {
         ...next.design,
@@ -841,12 +954,117 @@ function applyToolCallToBranch(
       break
     }
 
+    case 'update_business_identity': {
+      if (typeof args.businessName === 'string' && args.businessName.trim()) {
+        next.businessName = args.businessName.trim()
+      }
+      if (typeof args.businessConcept === 'string' && args.businessConcept.trim()) {
+        next.businessConcept = args.businessConcept.trim()
+      }
+      if (typeof args.personalityMood === 'string' && args.personalityMood.trim()) {
+        next.personalityMood = args.personalityMood.trim()
+      }
+      if (typeof args.addressOrHours === 'string' && args.addressOrHours.trim()) {
+        next.addressOrHours = args.addressOrHours.trim()
+      }
+      break
+    }
+
     case 'set_contact_details': {
       if (typeof args.contactTitle === 'string' && args.contactTitle.trim()) {
         next.contactTitle = args.contactTitle.trim()
       }
+      if (typeof args.addressOrHours === 'string' && args.addressOrHours.trim()) {
+        next.addressOrHours = args.addressOrHours.trim()
+      }
       if (Array.isArray(args.paymentMethods) && args.paymentMethods.length > 0) {
         next.paymentMethods = args.paymentMethods.map((p) => String(p).trim()).filter(Boolean)
+      }
+      break
+    }
+
+    case 'update_catalog_item': {
+      const targetId = typeof args.itemId === 'string' ? args.itemId.trim() : ''
+      const idx = next.items.findIndex((it) => it.id === targetId)
+      if (idx >= 0) {
+        const cur = next.items[idx]
+        const updatedCat =
+          typeof args.category === 'string' && args.category.trim()
+            ? args.category.trim()
+            : cur.category
+        if (updatedCat && !next.categories.includes(updatedCat)) {
+          next.categories.push(updatedCat)
+        }
+        next.items[idx] = {
+          ...cur,
+          name:
+            typeof args.name === 'string' && args.name.trim()
+              ? args.name.trim()
+              : cur.name,
+          price:
+            typeof args.price === 'number' && Number.isFinite(args.price) && args.price >= 0
+              ? args.price
+              : cur.price,
+          description:
+            typeof args.description === 'string'
+              ? args.description.trim()
+              : cur.description,
+          category: updatedCat,
+          isFeatured:
+            typeof args.isFeatured === 'boolean' ? args.isFeatured : cur.isFeatured,
+          badge:
+            typeof args.badge === 'string'
+              ? args.badge.trim() || undefined
+              : cur.badge
+        }
+      }
+      break
+    }
+
+    case 'add_catalog_items': {
+      if (Array.isArray(args.items)) {
+        const added = args.items.slice(0, 6).map((raw, idx) => {
+          const item = raw as {
+            name?: string
+            price?: number
+            description?: string
+            category?: string
+            emoji?: string
+            isFeatured?: boolean
+          }
+          const cat =
+            (typeof item.category === 'string' && item.category.trim()) ||
+            next.categories[0] ||
+            'General'
+          if (cat && !next.categories.includes(cat)) {
+            next.categories.push(cat)
+          }
+          const emoji = (item.emoji || '✨').trim()
+          return {
+            id: `item-${Date.now().toString(36)}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+            name: (item.name || `Nuevo ${next.itemSingular}`).trim(),
+            price:
+              typeof item.price === 'number' && Number.isFinite(item.price) && item.price >= 0
+                ? item.price
+                : 0,
+            wholesalePrice: null,
+            wholesaleLabel: '',
+            description: (item.description || '').trim(),
+            image: `emoji:${emoji}`,
+            category: cat,
+            isFeatured: Boolean(item.isFeatured),
+            badge: item.isFeatured ? next.featuredBadge : undefined
+          }
+        })
+        next.items = [...next.items, ...added]
+      }
+      break
+    }
+
+    case 'remove_catalog_item': {
+      const targetId = typeof args.itemId === 'string' ? args.itemId.trim() : ''
+      if (targetId) {
+        next.items = next.items.filter((it) => it.id !== targetId)
       }
       break
     }
@@ -858,9 +1076,17 @@ function applyToolCallToBranch(
 async function runGeminiToolLoop(params: {
   branch: BranchSiteState
   prompt: string
+  historyContents?: GeminiContent[]
+  systemExtra?: string
   allowedTools?: string[]
+  initialMode?: 'ANY' | 'AUTO'
   maxTurns?: number
-}): Promise<{ branch: BranchSiteState; appliedLabels: string[]; summary: string }> {
+}): Promise<{
+  branch: BranchSiteState
+  appliedTools: string[]
+  appliedLabels: string[]
+  summary: string
+}> {
   let workingBranch: BranchSiteState = {
     ...params.branch,
     design: { ...params.branch.design }
@@ -869,6 +1095,7 @@ async function runGeminiToolLoop(params: {
   let finalSummary = ''
 
   const contents: GeminiContent[] = [
+    ...(params.historyContents || []),
     {
       role: 'user',
       parts: [{ text: params.prompt }]
@@ -876,17 +1103,19 @@ async function runGeminiToolLoop(params: {
   ]
 
   const turns = params.maxTurns ?? 3
+  const initialMode = params.initialMode ?? 'ANY'
   const filteredDecls = params.allowedTools
     ? MAKIT_DESIGN_TOOLS.filter((t) => params.allowedTools!.includes(t.name))
     : MAKIT_DESIGN_TOOLS
 
   for (let turn = 0; turn < turns; turn++) {
+    const mode = turn === 0 ? initialMode : 'AUTO'
     const resData = await executeGeminiRequest({
       systemInstruction: {
         parts: [
           {
             text: `${SYSTEM_BASE}
-Cuando uses herramientas, invoca varias en paralelo en un mismo turno para moldear la web de forma completa y coherente.`
+Cuando uses herramientas, invoca varias en paralelo en un mismo turno para moldear la web de forma completa y coherente.${params.systemExtra ? `\n${params.systemExtra}` : ''}`
           }
         ]
       },
@@ -894,14 +1123,14 @@ Cuando uses herramientas, invoca varias en paralelo en un mismo turno para molde
       tools: [{ functionDeclarations: filteredDecls }],
       toolConfig: {
         functionCallingConfig: {
-          mode: turn === 0 ? 'ANY' : 'AUTO',
-          ...(turn === 0 && params.allowedTools
+          mode,
+          ...(mode === 'ANY' && params.allowedTools
             ? { allowedFunctionNames: params.allowedTools }
             : {})
         }
       },
       generationConfig: {
-        temperature: 0.85
+        temperature: 0.82
       }
     })
 
@@ -954,6 +1183,7 @@ Cuando uses herramientas, invoca varias en paralelo en un mismo turno para molde
 
   return {
     branch: workingBranch,
+    appliedTools: appliedToolNames,
     appliedLabels,
     summary: finalSummary
   }
@@ -992,6 +1222,8 @@ Ejecuta las herramientas ahora y luego resume brevemente en 1 línea qué estilo
   const res = await runGeminiToolLoop({
     branch,
     prompt: invisiblePrompt,
+    allowedTools: CORE_MOLD_TOOL_NAMES,
+    initialMode: 'ANY',
     maxTurns: 3
   })
 
@@ -1325,20 +1557,25 @@ Usa TUS HERRAMIENTAS DE DISEÑO ("set_color_palette", "set_layout_and_typography
 }
 
 export async function compareBranchesWithAI(input: {
-  principalBranch: BranchSiteState
-  alternativeBranch: BranchSiteState
-}): Promise<{ recommended: 'principal' | 'alternativa'; headline: string; reason: string }> {
-  const p = input.principalBranch
-  const a = input.alternativeBranch
+  branchA: BranchSiteState
+  branchB: BranchSiteState
+  branchAName?: string
+  branchBName?: string
+}): Promise<{ recommended: 'a' | 'b'; headline: string; reason: string }> {
+  const p = input.branchA
+  const a = input.branchB
+  const nameA = input.branchAName || 'Principal'
+  const nameB = input.branchBName || 'Alternativa'
+
   const invisiblePrompt = `
 Compara dos versiones reales de la web de "${p.businessName || 'Mi Negocio'}" (${p.businessConcept || 'Comercio local'}):
 
-Versión A (Rama Principal):
+Versión A (${nameA}):
 - Colores: fondo ${p.design.pageBg}, acento ${p.design.accentColor}
 - Layouts: portada ${p.design.heroLayout}, catálogo ${p.design.catalogLayout}, fuente ${p.design.fontStyle}
 - Título: "${p.heroTitle}" | Botón: "${p.buttonText}"
 
-Versión B (Rama Alternativa):
+Versión B (${nameB}):
 - Colores: fondo ${a.design.pageBg}, acento ${a.design.accentColor}
 - Layouts: portada ${a.design.heroLayout}, catálogo ${a.design.catalogLayout}, fuente ${a.design.fontStyle}
 - Título: "${a.heroTitle}" | Botón: "${a.buttonText}"
@@ -1346,13 +1583,13 @@ Versión B (Rama Alternativa):
 Evalúa cuál comunica mejor valor y resulta más clara y atractiva para sus clientes.
 Devuelve JSON:
 {
-  "recommended": "principal" o "alternativa",
+  "recommended": "a" o "b",
   "headline": "Recomendación en máximo 10 palabras",
   "reason": "Explicación práctica y clara en máximo 35 palabras"
 }`
 
   return callGeminiJSON<{
-    recommended: 'principal' | 'alternativa'
+    recommended: 'a' | 'b'
     headline: string
     reason: string
   }>({
@@ -1424,4 +1661,398 @@ Incluye formato WhatsApp (*negritas*) y máximo 4 emojis naturales. Devuelve JSO
   })
 
   return res.message || ''
+}
+
+// =========================================================================
+// CONVERSATIONAL MINI-CHAT + CONTEXTUAL AI RECOMMENDATIONS
+// =========================================================================
+
+export function getSelectedElementDisplayLabel(
+  element: SelectedElementKey | null | undefined,
+  branch?: BranchSiteState
+): string {
+  if (!element) return 'Toda tu web'
+  if (element.startsWith('item:')) {
+    const id = element.replace('item:', '')
+    const found = branch?.items.find((i) => i.id === id)
+    return found ? `${found.name}` : `${branch?.itemSingular || 'Producto'}`
+  }
+  const map: Record<string, string> = {
+    navbar: 'Barra superior',
+    brand: 'Tu Marca / Logo',
+    promoBanner: 'Franja de anuncio',
+    heroSection: 'Portada completa',
+    heroBadge: 'Etiqueta de portada',
+    heroTitle: 'Título principal',
+    heroSubtitle: 'Subtítulo',
+    ctaButton: 'Botón principal',
+    highlightsSection: 'Puntos fuertes',
+    catalogSection: 'Sección de Catálogo',
+    storySection: 'Nuestra historia',
+    testimonialsSection: 'Opiniones de clientes',
+    contactSection: 'Contacto y pagos'
+  }
+  return map[element] || 'Elemento seleccionado'
+}
+
+export function getInstantRecommendedChips(
+  branch: BranchSiteState,
+  selectedElement: SelectedElementKey | null
+): string[] {
+  if (selectedElement) {
+    if (selectedElement.startsWith('item:')) {
+      return [
+        'Haz la descripción más tentadora',
+        'Enfócalo como oferta especial',
+        'Destácalo como favorito',
+        'Acorta el texto para lectura rápida'
+      ]
+    }
+    switch (selectedElement) {
+      case 'heroTitle':
+        return [
+          'Haz este título más vendedor',
+          'Dale un tono más cercano y cálido',
+          'Hazlo más corto y directo'
+        ]
+      case 'heroSubtitle':
+        return [
+          'Resalta entrega rápida y confianza',
+          'Hazlo más breve y claro',
+          'Invita a pedir por WhatsApp'
+        ]
+      case 'ctaButton':
+        return [
+          'Texto que invite a pedir ya',
+          'Cambia el color del botón para que resalte',
+          'Hazlo más corto (2 palabras)'
+        ]
+      case 'heroSection':
+        return [
+          'Prueba otra paleta de colores aquí',
+          'Cambia la distribución de la portada',
+          'Haz la portada más elegante'
+        ]
+      case 'promoBanner':
+        return [
+          'Pon una promo llamativa con emoji',
+          'Menciona pedidos por WhatsApp',
+          'Cambia el color de esta franja'
+        ]
+      case 'highlightsSection':
+        return [
+          'Adapta estos 3 beneficios a mi negocio',
+          'Enfócalos en rapidez y garantía'
+        ]
+      case 'catalogSection':
+        return [
+          'Cambia la vista a 3 columnas',
+          'Haz las tarjetas más modernas',
+          'Sugiere un título más atractivo'
+        ]
+      case 'storySection':
+        return [
+          'Redacta una historia más emotiva',
+          'Hazla corta y enfocada en calidad'
+        ]
+      case 'testimonialsSection':
+        return [
+          'Genera 2 opiniones realistas de ejemplo',
+          'Hazlas más naturales y breves'
+        ]
+      case 'contactSection':
+        return [
+          'Haz más visible Yape y Plin',
+          'Cambia el título a uno más cercano'
+        ]
+      case 'brand':
+      case 'navbar':
+        return [
+          'Combina la barra superior con la portada',
+          'Dale un aire más limpio y moderno'
+        ]
+    }
+  }
+
+  const hasConcept = branch.businessConcept.trim().length > 0
+  const hasName = branch.businessName.trim().length > 0
+  if (!hasConcept && !hasName) {
+    return [
+      'Tengo una pastelería cálida y artesanal',
+      'Barbería moderna con estilo oscuro elegante',
+      'Restaurante criollo con menú directo por WhatsApp',
+      'Tienda de ropa juvenil vibrante y actual'
+    ]
+  }
+
+  const ideas: string[] = []
+  const hidden = new Set(branch.hiddenSections)
+  const visible = new Set(branch.sectionOrder.filter((s) => !hidden.has(s)))
+
+  if (!visible.has('promoBanner')) {
+    ideas.push('Agrega una franja superior de promoción')
+  }
+  if (!visible.has('testimonials')) {
+    ideas.push('Agrega opiniones de clientes para dar confianza')
+  }
+  if (!visible.has('story')) {
+    ideas.push('Agrega la sección Sobre nosotros')
+  }
+  ideas.push('Prueba una paleta de colores diferente')
+  ideas.push('Haz la web más elegante y minimalista')
+  if (branch.items.length === 0) {
+    ideas.push(`Agrega 3 ${branch.itemPlural || 'productos'} de ejemplo para ver cómo queda`)
+  }
+  return ideas.slice(0, 4)
+}
+
+function describeSelectedElementForPrompt(
+  branch: BranchSiteState,
+  selectedElement: SelectedElementKey | null
+): string {
+  if (!selectedElement) {
+    return 'Ningún bloque específico seleccionado (el usuario habla sobre toda la página en general).'
+  }
+  if (selectedElement.startsWith('item:')) {
+    const id = selectedElement.replace('item:', '')
+    const item = branch.items.find((i) => i.id === id)
+    if (item) {
+      return `Producto seleccionado en vista previa: id="${item.id}", nombre="${item.name}", precio=S/.${item.price}, categoría="${item.category}", destacado=${Boolean(item.isFeatured)}, descripción="${item.description}". Si el usuario pide modificarlo, usa "update_catalog_item" con itemId="${item.id}".`
+    }
+  }
+  const detailMap: Record<string, string> = {
+    navbar: `Barra superior: navbarBg=${branch.design.navbarBg}, navbarTextColor=${branch.design.navbarTextColor}.`,
+    brand: `Marca/Logo en cabecera: businessName="${branch.businessName}".`,
+    promoBanner: `Franja de anuncio: promoText="${branch.promoText}", promoBgColor=${branch.promoBgColor}.`,
+    heroSection: `Portada completa: heroLayout=${branch.design.heroLayout}, heroBg=${branch.design.heroBg}, heroTextColor=${branch.design.heroTextColor}, título="${branch.heroTitle}".`,
+    heroBadge: `Etiqueta superior de portada: heroBadge="${branch.heroBadge}".`,
+    heroTitle: `Título principal: heroTitle="${branch.heroTitle}".`,
+    heroSubtitle: `Subtítulo: heroSubtitle="${branch.heroSubtitle}".`,
+    ctaButton: `Botón principal: buttonText="${branch.buttonText}", accentColor=${branch.design.accentColor}.`,
+    highlightsSection: `Puntos fuertes actuales: ${branch.highlights.map((h) => `${h.emoji} ${h.title}`).join(' | ')}.`,
+    catalogSection: `Catálogo: título="${branch.catalogTitle}", layout=${branch.design.catalogLayout}, estilo=${branch.design.cardStyle}, bordes=${branch.design.cardRadius}.`,
+    storySection: `Historia: storyTitle="${branch.storyTitle}", storyText="${branch.storyText}".`,
+    testimonialsSection: `Opiniones: ${branch.testimonials.map((t) => `${t.author}: "${t.quote}"`).join(' | ')}.`,
+    contactSection: `Contacto: contactTitle="${branch.contactTitle}", horario/zona="${branch.addressOrHours}", pagos=${branch.paymentMethods.join(', ')}.`
+  }
+  return `El usuario seleccionó en la vista previa: "${getSelectedElementDisplayLabel(selectedElement, branch)}" (${selectedElement}). ${detailMap[selectedElement] || ''} Prioriza modificar este elemento salvo que pida cambiar toda la página.`
+}
+
+function buildNormalizedHistory(chatHistory: ChatMessage[]): GeminiContent[] {
+  const recent = chatHistory.slice(-8)
+  const out: GeminiContent[] = []
+  for (const msg of recent) {
+    const role: 'user' | 'model' = msg.role === 'user' ? 'user' : 'model'
+    const text = (msg.text || '').trim()
+    if (!text) continue
+    if (out.length === 0 && role === 'model') continue
+    if (out.length > 0 && out[out.length - 1].role === role) {
+      out[out.length - 1] = {
+        role,
+        parts: [{ text: `${out[out.length - 1].parts[0]?.text || ''}\n${text}` }]
+      }
+    } else {
+      out.push({ role, parts: [{ text }] })
+    }
+  }
+  if (out.length > 0 && out[out.length - 1].role === 'user') {
+    out.pop()
+  }
+  return out
+}
+
+function parseSuggestionsFromReply(rawText: string): {
+  cleanReply: string
+  suggestions: string[]
+} {
+  const match = rawText.match(/(?:^|\n)\s*SUGERENCIAS\s*:\s*(.+)$/i)
+  if (!match) {
+    return { cleanReply: rawText.trim(), suggestions: [] }
+  }
+  const cleanReply = rawText.slice(0, match.index).trim()
+  const suggestions = match[1]
+    .split('|')
+    .map((s) => s.replace(/^[-•*\d.\s]+/, '').trim())
+    .filter((s) => s.length > 2 && s.length <= 70)
+    .slice(0, 3)
+
+  return { cleanReply, suggestions }
+}
+
+function inferPulseTarget(
+  selectedElement: SelectedElementKey | null,
+  appliedTools: string[],
+  beforeItems: CatalogItem[],
+  afterItems: CatalogItem[]
+): SelectedElementKey | undefined {
+  if (selectedElement) return selectedElement
+  if (appliedTools.includes('update_catalog_item') || appliedTools.includes('add_catalog_items')) {
+    if (afterItems.length > beforeItems.length) {
+      const last = afterItems[afterItems.length - 1]
+      if (last) return `item:${last.id}`
+    }
+    return 'catalogSection'
+  }
+  if (appliedTools.includes('set_promo_banner')) return 'promoBanner'
+  if (appliedTools.includes('set_highlights')) return 'highlightsSection'
+  if (appliedTools.includes('set_story_section')) return 'storySection'
+  if (appliedTools.includes('set_testimonials')) return 'testimonialsSection'
+  if (appliedTools.includes('set_contact_details')) return 'contactSection'
+  if (appliedTools.includes('configure_catalog_vocabulary')) return 'catalogSection'
+  if (
+    appliedTools.includes('update_hero_content') ||
+    appliedTools.includes('set_color_palette') ||
+    appliedTools.includes('set_layout_and_typography')
+  ) {
+    return 'heroTitle'
+  }
+  return undefined
+}
+
+function inferVersionLabel(
+  userMessage: string,
+  appliedLabels: string[],
+  selectedElement: SelectedElementKey | null,
+  branch: BranchSiteState
+): string {
+  if (selectedElement) {
+    const label = getSelectedElementDisplayLabel(selectedElement, branch)
+    return `IA: ${label}`.slice(0, 28)
+  }
+  if (appliedLabels.length === 1) {
+    return `IA: ${appliedLabels[0]}`.slice(0, 28)
+  }
+  if (appliedLabels.length > 1) {
+    const clean = userMessage.trim().replace(/\s+/g, ' ')
+    if (clean.length <= 26) return clean
+    return `IA: ${appliedLabels[0]}`.slice(0, 28)
+  }
+  return 'Consulta IA'
+}
+
+export async function chatWithMakitAI(input: {
+  userMessage: string
+  branch: BranchSiteState
+  selectedElement: SelectedElementKey | null
+  chatHistory: ChatMessage[]
+}): Promise<{
+  branch: BranchSiteState
+  reply: string
+  appliedTools: string[]
+  appliedLabels: string[]
+  suggestions: string[]
+  pulseTarget?: SelectedElementKey
+  versionLabel: string
+}> {
+  const b = input.branch
+  const itemsSummary =
+    b.items.length > 0
+      ? b.items
+          .slice(0, 12)
+          .map(
+            (i) =>
+              `[id="${i.id}" | "${i.name}" | S/.${i.price} | cat="${i.category}"${i.isFeatured ? ' | DESTACADO' : ''}]`
+          )
+          .join(', ')
+      : 'Ninguno aún'
+
+  const selectionContext = describeSelectedElementForPrompt(b, input.selectedElement)
+
+  const invisiblePrompt = `
+Estado actual de la página web del comerciante:
+- Nombre: "${b.businessName || 'Sin definir'}"
+- Giro / qué ofrece: "${b.businessConcept || 'Sin definir'}"
+- Vibra / estilo: "${b.personalityMood}"
+- Horario/zona: "${b.addressOrHours || 'No especificado'}"
+- Colores actuales: pageBg=${b.design.pageBg}, surfaceBg=${b.design.surfaceBg}, navbarBg=${b.design.navbarBg}, heroBg="${b.design.heroBg}", accentColor=${b.design.accentColor}
+- Layout/Tipografía: heroLayout=${b.design.heroLayout}, catalogLayout=${b.design.catalogLayout}, fontStyle=${b.design.fontStyle}, cardRadius=${b.design.cardRadius}, cardStyle=${b.design.cardStyle}
+- Secciones activas en orden: ${b.sectionOrder.filter((s) => !b.hiddenSections.includes(s)).join(', ')}
+- Portada: badge="${b.heroBadge}" | título="${b.heroTitle}" | subtítulo="${b.heroSubtitle}" | botón="${b.buttonText}"
+- Franja promo: "${b.promoText}" (${b.promoBgColor})
+- Catálogo ("${b.catalogTitle}", singular="${b.itemSingular}", plural="${b.itemPlural}"): ${itemsSummary}
+
+${selectionContext}
+
+Mensaje del comerciante (escrito con sus palabras, sin saber de prompts):
+"${input.userMessage}"
+
+Instrucciones:
+- Si el usuario pide cualquier cambio visual, de estilo, colores, textos, secciones o datos del negocio/producto, LLAMA INMEDIATAMENTE a las herramientas necesarias para reflejarlo en vivo.
+- Si menciona un giro nuevo de negocio cuando aún estaba sin definir, usa "update_business_identity" junto con "set_color_palette", "set_layout_and_typography", "update_hero_content", "configure_catalog_vocabulary" y "set_highlights" para armar una web completa y atractiva al instante.
+- NUNCA agregues ítems falsos con "add_catalog_items" a menos que el usuario pida explícitamente agregar productos o ver productos de ejemplo.
+- Si su mensaje es una pregunta o está muy ambiguo, responde amablemente con 1-2 frases y dale opciones claras para elegir.
+- Responde en español natural, cercano y breve (máximo 2-3 oraciones, sin tecnicismos).
+- AL FINAL de tu respuesta, agrega SIEMPRE exactamente una línea así con 3 siguientes ideas cortas (máximo 6 palabras cada una) adaptadas a este negocio:
+SUGERENCIAS: idea 1 | idea 2 | idea 3`
+
+  const res = await runGeminiToolLoop({
+    branch: b,
+    prompt: invisiblePrompt,
+    historyContents: buildNormalizedHistory(input.chatHistory),
+    systemExtra:
+      'Eres un copiloto conversacional dentro de un editor visual en vivo. Entiende la intención cotidiana del usuario sin pedirle prompts largos ni términos técnicos.',
+    initialMode: 'AUTO',
+    maxTurns: 3
+  })
+
+  const { cleanReply, suggestions: parsedSuggestions } = parseSuggestionsFromReply(
+    res.summary || ''
+  )
+
+  const fallbackReply =
+    res.appliedLabels.length > 0
+      ? `¡Listo! Actualicé ${res.appliedLabels.join(', ')} en tu vista previa en vivo.`
+      : '¡Entendido! Cuéntame qué estilo o detalle te gustaría probar y lo aplico al instante.'
+
+  const suggestions =
+    parsedSuggestions.length > 0
+      ? parsedSuggestions
+      : getInstantRecommendedChips(res.branch, input.selectedElement).slice(0, 3)
+
+  return {
+    branch: res.branch,
+    reply: cleanReply || fallbackReply,
+    appliedTools: res.appliedTools,
+    appliedLabels: res.appliedLabels,
+    suggestions,
+    pulseTarget: inferPulseTarget(
+      input.selectedElement,
+      res.appliedTools,
+      b.items,
+      res.branch.items
+    ),
+    versionLabel: inferVersionLabel(
+      input.userMessage,
+      res.appliedLabels,
+      input.selectedElement,
+      res.branch
+    )
+  }
+}
+
+export async function suggestChatIdeasWithAI(input: {
+  branch: BranchSiteState
+  selectedElement: SelectedElementKey | null
+}): Promise<string[]> {
+  const b = input.branch
+  const focus = input.selectedElement
+    ? `Elemento seleccionado: "${getSelectedElementDisplayLabel(input.selectedElement, b)}"`
+    : 'Foco: toda la página web'
+
+  const invisiblePrompt = `
+Negocio: "${b.businessName || 'Sin nombre'}" (${b.businessConcept || 'Comercio local'})
+${focus}
+Secciones visibles: ${b.sectionOrder.filter((s) => !b.hiddenSections.includes(s)).join(', ')}
+Productos cargados: ${b.items.length}
+
+Propón 4 ideas muy concretas y fáciles de entender que el dueño pueda pedir con un clic para mejorar su web ahora mismo (sin términos técnicos ni mencionar prompts, máximo 6 palabras cada una).
+Devuelve JSON: {"ideas": ["...", "...", "...", "..."]}`
+
+  const res = await callGeminiJSON<{ ideas: string[] }>({
+    systemInstruction: SYSTEM_BASE,
+    prompt: invisiblePrompt,
+    temperature: 0.9
+  })
+
+  return Array.isArray(res.ideas) ? res.ideas.slice(0, 4) : []
 }

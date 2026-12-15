@@ -1,6 +1,10 @@
 export type StepNumber = 1 | 2 | 3 | 4 | 5
 
-export type ActiveBranch = 'principal' | 'alternativa'
+export type WorkspaceTab = 'chat' | 'design' | 'catalog' | 'publish'
+
+export type VersionSource = 'init' | 'ai-chat' | 'ai-action' | 'manual' | 'branch'
+
+export type BranchColor = 'violet' | 'orange' | 'emerald' | 'sky' | 'rose'
 
 export type SectionKey =
   | 'promoBanner'
@@ -142,15 +146,51 @@ export interface BranchSiteState {
   lastMoldedSummary?: string
 }
 
+export interface ChatMessage {
+  id: string
+  role: 'user' | 'assistant'
+  text: string
+  createdAt: number
+  targetElement?: SelectedElementKey | 'wholePage'
+  appliedChanges?: string[]
+  suggestions?: string[]
+  versionId?: string
+  versionSeq?: number
+}
+
+export interface VersionNode {
+  id: string
+  seq: number
+  parentId: string | null
+  branchId: string
+  label: string
+  summary?: string
+  source: VersionSource
+  targetElement?: SelectedElementKey | 'wholePage'
+  snapshot: BranchSiteState
+  createdAt: number
+}
+
+export interface VersionBranch {
+  id: string
+  name: string
+  color: BranchColor
+  originVersionId: string | null
+  headVersionId: string
+  messages: ChatMessage[]
+}
+
 export interface ProjectState {
   version: number
-  currentStep: StepNumber
-  activeBranch: ActiveBranch
-  hasAlternativeBranch: boolean
-  branches: {
-    principal: BranchSiteState
-    alternativa: BranchSiteState | null
-  }
+  activeTab: WorkspaceTab
+  activeBranchId: string
+  currentVersionId: string
+  nextSeq: number
+  versions: Record<string, VersionNode>
+  versionOrder: string[]
+  branches: VersionBranch[]
+  compareMode: boolean
+  compareBranchIds: [string, string] | null
   domainExtension: '.pe' | '.mak-it.app'
   customSlug: string
   isPublished: boolean
@@ -162,6 +202,6 @@ export interface AuditCheck {
   label: string
   detail: string
   ok: boolean
-  fixStep?: StepNumber
+  fixTab?: WorkspaceTab
   canAutoFixWithAI?: boolean
 }

@@ -2,14 +2,13 @@
 
 import React, { useEffect, useState } from 'react'
 import {
-  ActiveBranch,
   BranchSiteState,
   CatalogItem,
   DeviceViewport,
   PreviewMode,
   SectionKey,
   SelectedElementKey,
-  StepNumber
+  VersionBranch
 } from './types'
 import { CatalogIllustration } from './CatalogIllustration'
 import { OrderWhatsAppModal } from './OrderWhatsAppModal'
@@ -35,6 +34,7 @@ import {
   Lock,
   MapPin,
   MessageCircle,
+  MessageSquare,
   Monitor,
   Pencil,
   Plus,
@@ -47,30 +47,33 @@ import {
 } from 'lucide-react'
 
 interface RightLivePreviewProps {
-  currentStep: StepNumber
-  activeBranch: ActiveBranch
-  hasAlternativeBranch: boolean
+  activeBranchMeta: VersionBranch
   activeBranchState: BranchSiteState
-  principalBranch: BranchSiteState
-  alternativeBranch: BranchSiteState | null
+  currentVersionSeq: number
+  compareMode: boolean
+  compareLayout: 'split' | 'single'
+  comparePair: {
+    left: { branch: VersionBranch; site: BranchSiteState }
+    right: { branch: VersionBranch; site: BranchSiteState }
+  } | null
   fullDomain: string
   isPublished: boolean
   deviceView: DeviceViewport
   previewMode: PreviewMode
   selectedElement: SelectedElementKey | null
-  compareLayout: 'split' | 'single'
   lastEditedTarget: SelectedElementKey | null
   lastEditedTick: number
   isAIBuilding?: boolean
   onSetDeviceView: (view: DeviceViewport) => void
   onTogglePreviewMode: (mode: PreviewMode) => void
   onSelectElement: (el: SelectedElementKey | null) => void
+  onOpenChatForElement: (el: SelectedElementKey) => void
   onDirectUpdate: (updates: Partial<BranchSiteState>, target?: SelectedElementKey) => void
   onAddBlankItemFromCanvas: () => void
   onDeleteItemFromCanvas: (itemId: string) => void
   onToggleFeaturedItem: (itemId: string) => void
   onAddOrShowSection: (sec: SectionKey) => void
-  onSwitchBranch: (branch: ActiveBranch) => void
+  onSwitchBranch: (branchId: string) => void
   onOpenKeyModal: () => void
   onShowToast: (msg: string) => void
 }
@@ -83,24 +86,24 @@ const SECTION_ADD_OPTIONS: { key: SectionKey; label: string }[] = [
 ]
 
 export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
-  currentStep,
-  activeBranch,
-  hasAlternativeBranch,
+  activeBranchMeta,
   activeBranchState,
-  principalBranch,
-  alternativeBranch,
+  currentVersionSeq,
+  compareMode,
+  compareLayout,
+  comparePair,
   fullDomain,
   isPublished,
   deviceView,
   previewMode,
   selectedElement,
-  compareLayout,
   lastEditedTarget,
   lastEditedTick,
   isAIBuilding = false,
   onSetDeviceView,
   onTogglePreviewMode,
   onSelectElement,
+  onOpenChatForElement,
   onDirectUpdate,
   onAddBlankItemFromCanvas,
   onDeleteItemFromCanvas,
@@ -127,8 +130,7 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
     return () => clearTimeout(timer)
   }, [lastEditedTarget, lastEditedTick])
 
-  const isSplitCompare =
-    currentStep === 4 && compareLayout === 'split' && hasAlternativeBranch && alternativeBranch
+  const isSplitCompare = Boolean(compareMode && compareLayout === 'split' && comparePair)
 
   const isEditInteractive = previewMode === 'edit' && !isSplitCompare
   const activeToolbarTarget = isEditInteractive ? selectedElement || hoveredElement : null
@@ -251,6 +253,15 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
             <Pencil className="w-3 h-3" /> Editar
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={() => onOpenChatForElement(target)}
+          className="text-violet-300 hover:text-violet-200 flex items-center gap-1 cursor-pointer"
+          title="Modificar este elemento conversando en el chat"
+        >
+          <MessageSquare className="w-3 h-3" /> Chat IA
+        </button>
 
         {supportsAIWords && (
           <div className="relative">
@@ -1158,6 +1169,14 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                                     </span>
                                     <button
                                       type="button"
+                                      onClick={() => onOpenChatForElement(itemKey)}
+                                      className="text-violet-300 hover:text-violet-200 flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <MessageSquare className="w-2.5 h-2.5" />
+                                      Chat IA
+                                    </button>
+                                    <button
+                                      type="button"
                                       onClick={() => onToggleFeaturedItem(item.id)}
                                       className="text-amber-300 hover:text-amber-200 flex items-center gap-1 cursor-pointer"
                                     >
@@ -1577,44 +1596,44 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
       </div>
 
       {/* SPLIT SIDE-BY-SIDE COMPARISON */}
-      {isSplitCompare ? (
+      {isSplitCompare && comparePair ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1">
-          <div
-            onClick={() => onSwitchBranch('principal')}
-            className={`rounded-2xl border-2 overflow-hidden flex flex-col cursor-pointer transition ${
-              activeBranch === 'principal'
-                ? 'border-violet-600 ring-2 ring-violet-200 shadow-sm'
-                : 'border-slate-200 opacity-90 hover:opacity-100'
-            }`}
-          >
-            <div className="px-3 py-1.5 bg-violet-600 text-white text-xs font-extrabold flex items-center justify-between">
-              <span>Rama Principal</span>
-              {activeBranch === 'principal' && <span>✓ Activa</span>}
-            </div>
-            <div className="max-h-[540px] overflow-y-auto flex-1 flex flex-col">
-              {renderSiteBody(principalBranch, { interactiveEdit: false, compactSplit: true })}
-            </div>
-          </div>
-
-          <div
-            onClick={() => onSwitchBranch('alternativa')}
-            className={`rounded-2xl border-2 border-dashed overflow-hidden flex flex-col cursor-pointer transition ${
-              activeBranch === 'alternativa'
-                ? 'border-orange-600 ring-2 ring-orange-200 shadow-sm'
-                : 'border-orange-400 opacity-90 hover:opacity-100'
-            }`}
-          >
-            <div className="px-3 py-1.5 bg-orange-500 text-white text-xs font-extrabold flex items-center justify-between">
-              <span className="inline-flex items-center gap-1">
-                <GitBranch className="w-3.5 h-3.5" />
-                Rama Alternativa
-              </span>
-              {activeBranch === 'alternativa' && <span>✓ Activa</span>}
-            </div>
-            <div className="max-h-[540px] overflow-y-auto flex-1 flex flex-col">
-              {renderSiteBody(alternativeBranch, { interactiveEdit: false, compactSplit: true })}
-            </div>
-          </div>
+          {[comparePair.left, comparePair.right].map((entry, idx) => {
+            const isActive = activeBranchMeta.id === entry.branch.id
+            const isMain = entry.branch.id === 'main'
+            return (
+              <div
+                key={`${entry.branch.id}-${idx}`}
+                onClick={() => onSwitchBranch(entry.branch.id)}
+                className={`rounded-2xl overflow-hidden flex flex-col cursor-pointer transition ${
+                  isMain ? 'border-2' : 'border-2 border-dashed'
+                } ${
+                  isActive
+                    ? isMain
+                      ? 'border-violet-600 ring-2 ring-violet-200 shadow-sm'
+                      : 'border-orange-600 ring-2 ring-orange-200 shadow-sm'
+                    : isMain
+                    ? 'border-slate-200 opacity-90 hover:opacity-100'
+                    : 'border-orange-400 opacity-90 hover:opacity-100'
+                }`}
+              >
+                <div
+                  className={`px-3 py-1.5 text-white text-xs font-extrabold flex items-center justify-between ${
+                    isMain ? 'bg-violet-600' : 'bg-orange-500'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1">
+                    {!isMain && <GitBranch className="w-3.5 h-3.5" />}
+                    {entry.branch.name}
+                  </span>
+                  {isActive && <span>✓ Activa</span>}
+                </div>
+                <div className="max-h-[540px] overflow-y-auto flex-1 flex flex-col">
+                  {renderSiteBody(entry.site, { interactiveEdit: false, compactSplit: true })}
+                </div>
+              </div>
+            )
+          })}
         </div>
       ) : (
         /* SINGLE LIVE BROWSER WINDOW */
@@ -1624,7 +1643,7 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
           } ${
             previewMode === 'edit'
               ? 'border-2 border-blue-500 ring-4 ring-blue-100'
-              : activeBranch === 'alternativa'
+              : activeBranchMeta.id !== 'main'
               ? 'border-2 border-dashed border-orange-500'
               : 'border-2 border-slate-200'
           }`}
@@ -1642,13 +1661,16 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
               <span className="truncate">{fullDomain}</span>
             </div>
 
-            {activeBranch === 'alternativa' ? (
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-orange-800 bg-orange-100 px-2 py-0.5 rounded border border-dashed border-orange-400">
-                <GitBranch className="w-3 h-3" /> Alternativa
-              </span>
-            ) : (
-              <div className="w-8" />
-            )}
+            <span
+              className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded border ${
+                activeBranchMeta.id !== 'main'
+                  ? 'text-orange-800 bg-orange-100 border-dashed border-orange-400'
+                  : 'text-violet-800 bg-violet-50 border-violet-200'
+              }`}
+            >
+              {activeBranchMeta.id !== 'main' && <GitBranch className="w-3 h-3" />}
+              {activeBranchMeta.name} · v{currentVersionSeq}
+            </span>
           </div>
 
           {/* Live AI Molding Overlay when Gemini is executing tools */}

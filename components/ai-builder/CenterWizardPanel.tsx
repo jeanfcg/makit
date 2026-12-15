@@ -2,7 +2,6 @@
 
 import React, { useEffect, useRef, useState } from 'react'
 import {
-  ActiveBranch,
   BranchSiteState,
   CardRadius,
   CardStyle,
@@ -10,25 +9,24 @@ import {
   CatalogLayout,
   FontStyle,
   HeroLayout,
-  PreviewMode,
+  ProjectState,
   SectionKey,
   SelectedElementKey,
-  StepNumber
+  WorkspaceTab
 } from './types'
 import {
   CURATED_COLORS,
   DEFAULT_PAYMENT_OPTIONS,
-  GALLERY_ICONS,
-  INSPIRATION_CHIPS,
-  PERSONALITY_VIBES
+  GALLERY_ICONS
 } from './rubroConfig'
 import { CatalogIllustration } from './CatalogIllustration'
 import { PriceCalculator } from './PriceCalculator'
+import { MiniChatPanel } from './MiniChatPanel'
+import { getActiveBranch, getCurrentVersionNode } from './versionTree'
 import {
   computeDynamicAudit,
   formatPEN,
-  resizeImageFileToDataUrl,
-  sanitizeWhatsappDigits
+  resizeImageFileToDataUrl
 } from './utils'
 import {
   GeminiNotConfiguredError,
@@ -38,21 +36,21 @@ import {
   generateAlternativeBranchWithAI,
   generateElementSuggestionsWithAI,
   generateWhatsAppLaunchMessageWithAI,
+  getSelectedElementDisplayLabel,
   improveAllCatalogItemsWithAI,
   improveProductWithAI,
   moldElementOrStyleWithAI,
   moldInitialSiteWithAI,
-  suggestBusinessNamesWithAI,
   suggestMoreCatalogItemsWithAI
 } from '@/lib/geminiService'
 import {
   AlertTriangle,
   ArrowDown,
   ArrowLeft,
-  ArrowRight,
   ArrowUp,
   Camera,
   CheckCircle2,
+  Columns2,
   Copy,
   GitBranch,
   Globe,
@@ -61,143 +59,154 @@ import {
   Lightbulb,
   Loader2,
   MapPin,
+  MessageSquare,
   MousePointerClick,
   Palette,
   Plus,
   Printer,
   Redo2,
-  ShieldCheck,
+  Send,
+  ShoppingBag,
   Sparkles,
   Star,
   Trash2,
   Undo2,
-  Upload,
   Wand2
 } from 'lucide-react'
 
 interface CenterWizardPanelProps {
-  currentStep: StepNumber
-  activeBranch: ActiveBranch
-  hasAlternativeBranch: boolean
-  activeBranchState: BranchSiteState
-  principalBranch: BranchSiteState
-  alternativeBranch: BranchSiteState | null
-  previewMode: PreviewMode
+  project: ProjectState
+  activeSite: BranchSiteState
   selectedElement: SelectedElementKey | null
   compareLayout: 'split' | 'single'
-  domainExtension: '.pe' | '.mak-it.app'
-  customSlug: string
+  compareBranchIds: [string, string]
   fullDomain: string
-  isPublished: boolean
   canUndo: boolean
   canRedo: boolean
-  undoCount: number
-  redoCount: number
   hasAIKey: boolean
+  aiBusyLabel: string | null
+  aiError: string | null
+  focusChatTick: number
+  onSetAIError: (msg: string | null) => void
+  onSetAIBusyLabel: (label: string | null) => void
+  onSetAIBuilding: (busy: boolean) => void
   onOpenKeyModal: () => void
-  onUpdateBaseFields: (updates: Partial<BranchSiteState>) => void
-  onReplaceActiveBranch: (nextBranch: BranchSiteState, pulseTarget?: SelectedElementKey) => void
-  onAddCatalogItem: (prefill?: Partial<CatalogItem>) => void
-  onUpdateCatalogItem: (index: number, updates: Partial<CatalogItem>, recordUndo?: boolean) => void
+  onSwitchTab: (tab: WorkspaceTab) => void
+  onSendChatMessage: (text: string) => Promise<boolean>
+  onUpdateDraftFields: (updates: Partial<BranchSiteState>, commitLabel?: string) => void
+  onCommitDraft: (label: string, target?: SelectedElementKey | 'wholePage') => void
+  onUpdateDesignDirect: (
+    updates: Partial<BranchSiteState['design']>,
+    label?: string
+  ) => void
+  onCommitSiteVersion: (
+    nextSite: BranchSiteState,
+    meta: {
+      label: string
+      summary?: string
+      source: 'ai-action' | 'manual'
+      target?: SelectedElementKey | 'wholePage'
+    }
+  ) => void
+  onAddCatalogItem: (prefill?: Partial<CatalogItem>) => string
+  onUpdateCatalogItem: (
+    index: number,
+    updates: Partial<CatalogItem>,
+    commitNow?: boolean,
+    commitLabel?: string
+  ) => void
   onDeleteCatalogItem: (index: number) => void
   onMoveCatalogItem: (index: number, direction: 'up' | 'down') => void
-  onUpdateBranchDirect: (updates: Partial<BranchSiteState>, recordUndo?: boolean) => void
-  onUpdateDesignDirect: (updates: Partial<BranchSiteState['design']>, recordUndo?: boolean) => void
   onSelectElement: (el: SelectedElementKey | null) => void
-  onTogglePreviewMode: (mode: PreviewMode) => void
+  onSelectVersion: (versionId: string) => void
   onUndo: () => void
   onRedo: () => void
-  onOpenAlternativeBranch: (customBranch?: BranchSiteState, reason?: string) => void
-  onSwitchBranch: (branch: ActiveBranch) => void
-  onPromoteAlternativeToPrincipal: () => void
+  onForkWithAISite: (customSite: BranchSiteState, reason: string) => void
+  onSwitchBranch: (branchId: string) => void
+  onPromoteBranchToMain: (branchId: string) => void
+  onSetCompareMode: (enabled: boolean) => void
   onSetCompareLayout: (layout: 'split' | 'single') => void
+  onSetCompareBranchIds: (ids: [string, string]) => void
   onSetDomainExtension: (ext: '.pe' | '.mak-it.app') => void
   onSetCustomSlug: (slug: string) => void
   onPublishWeb: () => void
   onCopyCatalogWhatsApp: () => Promise<boolean>
   onOpenPrintModal: () => void
-  onGoToStep: (step: StepNumber) => void
   onShowToast: (msg: string) => void
-  onSetAIBuilding: (busy: boolean) => void
 }
 
 export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
-  currentStep,
-  activeBranch,
-  hasAlternativeBranch,
-  activeBranchState,
-  principalBranch,
-  alternativeBranch,
+  project,
+  activeSite,
   selectedElement,
   compareLayout,
-  domainExtension,
-  customSlug,
+  compareBranchIds,
   fullDomain,
-  isPublished,
   canUndo,
   canRedo,
-  undoCount,
-  redoCount,
   hasAIKey,
+  aiBusyLabel,
+  aiError,
+  focusChatTick,
+  onSetAIError,
+  onSetAIBusyLabel,
+  onSetAIBuilding,
   onOpenKeyModal,
-  onUpdateBaseFields,
-  onReplaceActiveBranch,
+  onSwitchTab,
+  onSendChatMessage,
+  onUpdateDraftFields,
+  onCommitDraft,
+  onUpdateDesignDirect,
+  onCommitSiteVersion,
   onAddCatalogItem,
   onUpdateCatalogItem,
   onDeleteCatalogItem,
   onMoveCatalogItem,
-  onUpdateBranchDirect,
-  onUpdateDesignDirect,
   onSelectElement,
+  onSelectVersion,
   onUndo,
   onRedo,
-  onOpenAlternativeBranch,
+  onForkWithAISite,
   onSwitchBranch,
-  onPromoteAlternativeToPrincipal,
+  onPromoteBranchToMain,
+  onSetCompareMode,
   onSetCompareLayout,
+  onSetCompareBranchIds,
   onSetDomainExtension,
   onSetCustomSlug,
   onPublishWeb,
   onCopyCatalogWhatsApp,
   onOpenPrintModal,
-  onGoToStep,
-  onShowToast,
-  onSetAIBuilding
+  onShowToast
 }) => {
   const [activeItemIndex, setActiveItemIndex] = useState(0)
   const [showWholesaleFields, setShowWholesaleFields] = useState(false)
   const [showGalleryPicker, setShowGalleryPicker] = useState(false)
   const [copiedBroadcast, setCopiedBroadcast] = useState(false)
   const [newCategoryName, setNewCategoryName] = useState('')
+  const [quickDockedChat, setQuickDockedChat] = useState('')
 
-  // AI loading & result states
-  const [aiBusyLabel, setAiBusyLabel] = useState<string | null>(null)
-  const [aiError, setAiError] = useState<string | null>(null)
-  const [nameSuggestions, setNameSuggestions] = useState<string[]>([])
   const [elementAISuggestions, setElementAISuggestions] = useState<string[]>([])
   const [catalogAISuggestions, setCatalogAISuggestions] = useState<
     { name: string; price: number; description: string; category: string; emoji: string }[]
   >([])
-  const [branchAIReason, setBranchAIReason] = useState<string | null>(null)
   const [compareVerdict, setCompareVerdict] = useState<{
-    recommended: 'principal' | 'alternativa'
+    recommended: 'a' | 'b'
     headline: string
     reason: string
   } | null>(null)
   const [aiLaunchMessage, setAiLaunchMessage] = useState<string | null>(null)
 
-  const [directDraft, setDirectDraft] = useState<string>('')
-
   const fileInputRef = useRef<HTMLInputElement | null>(null)
-  const logoInputRef = useRef<HTMLInputElement | null>(null)
   const heroPhotoInputRef = useRef<HTMLInputElement | null>(null)
   const storyPhotoInputRef = useRef<HTMLInputElement | null>(null)
 
-  const items = activeBranchState.items
+  const activeBranch = getActiveBranch(project)
+  const currentVersionNode = getCurrentVersionNode(project)
+  const items = activeSite.items
   const safeIndex = Math.min(activeItemIndex, Math.max(0, items.length - 1))
   const currentItem = items[safeIndex]
 
-  // Keep activeItemIndex synced when clicking an item or adding one
   useEffect(() => {
     if (selectedElement && selectedElement.startsWith('item:')) {
       const id = selectedElement.replace('item:', '')
@@ -208,31 +217,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
 
   useEffect(() => {
     setElementAISuggestions([])
-    if (selectedElement === 'brand') {
-      setDirectDraft(activeBranchState.businessName)
-    } else if (selectedElement === 'promoBanner') {
-      setDirectDraft(activeBranchState.promoText)
-    } else if (selectedElement === 'heroBadge') {
-      setDirectDraft(activeBranchState.heroBadge)
-    } else if (selectedElement === 'heroTitle') {
-      setDirectDraft(activeBranchState.heroTitle)
-    } else if (selectedElement === 'heroSubtitle') {
-      setDirectDraft(activeBranchState.heroSubtitle)
-    } else if (selectedElement === 'ctaButton') {
-      setDirectDraft(activeBranchState.buttonText)
-    } else if (selectedElement === 'catalogSection') {
-      setDirectDraft(activeBranchState.catalogTitle)
-    }
-  }, [
-    selectedElement,
-    activeBranchState.businessName,
-    activeBranchState.promoText,
-    activeBranchState.heroBadge,
-    activeBranchState.heroTitle,
-    activeBranchState.heroSubtitle,
-    activeBranchState.buttonText,
-    activeBranchState.catalogTitle
-  ])
+  }, [selectedElement])
 
   const selectedCatalogItemIndex =
     selectedElement && selectedElement.startsWith('item:')
@@ -246,8 +231,8 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
     task: () => Promise<void>,
     showCanvasOverlay = false
   ) => {
-    setAiError(null)
-    setAiBusyLabel(label)
+    onSetAIError(null)
+    onSetAIBusyLabel(label)
     if (showCanvasOverlay) onSetAIBuilding(true)
     try {
       await task()
@@ -255,55 +240,52 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
       if (err instanceof GeminiNotConfiguredError) {
         onOpenKeyModal()
       } else {
-        setAiError(err instanceof Error ? err.message : 'Ocurrió un problema con la IA.')
+        onSetAIError(err instanceof Error ? err.message : 'Ocurrió un problema con la IA.')
       }
     } finally {
-      setAiBusyLabel(null)
+      onSetAIBusyLabel(null)
       if (showCanvasOverlay) onSetAIBuilding(false)
     }
   }
-
-  // --- REAL GEMINI ACTIONS WITH TOOL CALLING ---
 
   const handleMoldInitialSite = () => {
     runAIAction(
       'Moldeando paleta, diseño y estructura con herramientas de IA...',
       async () => {
-        const res = await moldInitialSiteWithAI(activeBranchState)
-        onReplaceActiveBranch(res.branch, 'heroTitle')
-        onShowToast('✨ Página moldeada con IA · Ahora agrega tus productos')
-        onGoToStep(2)
+        const res = await moldInitialSiteWithAI(activeSite)
+        onCommitSiteVersion(res.branch, {
+          label: activeSite.businessName.trim()
+            ? `Base IA: ${activeSite.businessName.trim().slice(0, 18)}`
+            : 'Diseño base IA',
+          summary: res.appliedLabels.join(', '),
+          source: 'ai-action',
+          target: 'heroTitle'
+        })
+        onShowToast('✨ Página moldeada con IA · Personalízala en el chat o agrega productos')
       },
       true
     )
   }
 
-  const handleSuggestNames = () => {
-    runAIAction('Pensando nombres memorables para tu negocio...', async () => {
-      const names = await suggestBusinessNamesWithAI({
-        businessConcept: activeBranchState.businessConcept,
-        personalityMood: activeBranchState.personalityMood
-      })
-      setNameSuggestions(names)
-    })
-  }
-
   const handleMoldElementOrPage = (
     target: SelectedElementKey | 'wholePage',
-    intent: string
+    intent: string,
+    label: string
   ) => {
     runAIAction(
-      `Aplicando herramientas de IA: "${intent}"...`,
+      `Aplicando diseño IA: "${label}"...`,
       async () => {
         const res = await moldElementOrStyleWithAI({
-          branch: activeBranchState,
+          branch: activeSite,
           element: target,
           intent
         })
-        onReplaceActiveBranch(
-          res.branch,
-          target === 'wholePage' ? 'heroTitle' : target
-        )
+        onCommitSiteVersion(res.branch, {
+          label: `IA: ${label}`.slice(0, 28),
+          summary: res.appliedLabels.join(', '),
+          source: 'ai-action',
+          target: target === 'wholePage' ? 'heroTitle' : target
+        })
         onShowToast(
           res.appliedLabels.length > 0
             ? `✨ IA actualizó: ${res.appliedLabels.join(', ')}`
@@ -320,7 +302,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
       const options = await generateElementSuggestionsWithAI({
         element: selectedElement,
         intent,
-        branch: activeBranchState
+        branch: activeSite
       })
       setElementAISuggestions(options)
     })
@@ -331,7 +313,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
       const improved = await improveProductWithAI({
         item,
         intent,
-        branch: activeBranchState
+        branch: activeSite
       })
       onUpdateCatalogItem(
         index,
@@ -340,7 +322,8 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
           description: improved.description || item.description,
           badge: improved.badge ? improved.badge : item.badge
         },
-        true
+        true,
+        `IA mejoró: ${improved.name || item.name}`
       )
       onShowToast('✨ Ítem mejorado con IA')
     })
@@ -348,13 +331,13 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
 
   const handleImproveAllItemsWithAI = () => {
     runAIAction('Puliendo descripciones de todo tu catálogo...', async () => {
-      const updates = await improveAllCatalogItemsWithAI(activeBranchState)
+      const updates = await improveAllCatalogItemsWithAI(activeSite)
       if (updates.length > 0) {
-        const nextItems = activeBranchState.items.map((it) => {
+        const nextItems = activeSite.items.map((it) => {
           const found = updates.find((u) => u.id === it.id)
           return found ? { ...it, description: found.description } : it
         })
-        onUpdateBranchDirect({ items: nextItems }, true)
+        onUpdateDraftFields({ items: nextItems }, 'Catálogo pulido con IA')
         onShowToast('✨ Todo tu catálogo fue mejorado con IA')
       }
     })
@@ -365,21 +348,29 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
     runAIAction('Observando tu foto con IA para redactar los datos...', async () => {
       const detected = await analyzeProductImageWithAI({
         imageDataUrl,
-        branch: activeBranchState
+        branch: activeSite
       })
-      const nextCats = activeBranchState.categories.includes(detected.category)
-        ? activeBranchState.categories
-        : [...activeBranchState.categories, detected.category]
-      onUpdateBranchDirect({ categories: nextCats }, false)
-      onUpdateCatalogItem(
-        index,
+      const nextCats = activeSite.categories.includes(detected.category)
+        ? activeSite.categories
+        : [...activeSite.categories, detected.category]
+      const nextItems = activeSite.items.map((it, i) =>
+        i === index
+          ? {
+              ...it,
+              name: detected.name,
+              description: detected.description,
+              category: detected.category,
+              price: Math.max(1, Number(detected.suggestedPrice) || 25)
+            }
+          : it
+      )
+      onCommitSiteVersion(
+        { ...activeSite, categories: nextCats, items: nextItems },
         {
-          name: detected.name,
-          description: detected.description,
-          category: detected.category,
-          price: Math.max(1, Number(detected.suggestedPrice) || 25)
-        },
-        true
+          label: `Foto IA: ${detected.name.slice(0, 18)}`,
+          source: 'ai-action',
+          target: activeSite.items[index] ? `item:${activeSite.items[index].id}` : 'catalogSection'
+        }
       )
       onShowToast('📸 ¡Foto analizada! Nombre, precio y descripción completados')
     })
@@ -387,33 +378,40 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
 
   const handleSuggestMoreItems = () => {
     runAIAction('Buscando ideas opcionales para inspirarte...', async () => {
-      const ideas = await suggestMoreCatalogItemsWithAI(activeBranchState)
+      const ideas = await suggestMoreCatalogItemsWithAI(activeSite)
       setCatalogAISuggestions(ideas)
     })
   }
 
   const handleCreateAlternativeWithAI = (direction: string) => {
     runAIAction(
-      'Creando Rama Alternativa con las herramientas de diseño IA...',
+      'Creando nueva rama con estilo alternativo IA...',
       async () => {
         const alt = await generateAlternativeBranchWithAI({
-          principalBranch,
+          principalBranch: activeSite,
           direction
         })
-        setBranchAIReason(alt.reason)
         setCompareVerdict(null)
-        onOpenAlternativeBranch(alt.branch, alt.reason)
+        onForkWithAISite(alt.branch, alt.reason)
       },
       true
     )
   }
 
   const handleCompareBranchesWithAI = () => {
-    if (!alternativeBranch) return
+    const branchA = project.branches.find((b) => b.id === compareBranchIds[0])
+    const branchB = project.branches.find((b) => b.id === compareBranchIds[1])
+    if (!branchA || !branchB) return
+    const siteA = project.versions[branchA.headVersionId]?.snapshot
+    const siteB = project.versions[branchB.headVersionId]?.snapshot
+    if (!siteA || !siteB) return
+
     runAIAction('Analizando ambas versiones con Gemini IA...', async () => {
       const verdict = await compareBranchesWithAI({
-        principalBranch,
-        alternativeBranch
+        branchA: siteA,
+        branchB: siteB,
+        branchAName: branchA.name,
+        branchBName: branchB.name
       })
       setCompareVerdict(verdict)
     })
@@ -421,20 +419,19 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
 
   const handleAutoCompleteAudit = () => {
     runAIAction('Completando textos faltantes con IA...', async () => {
-      const fixed = await completeMissingAuditWithAI(activeBranchState)
-      const updatedItems = activeBranchState.items.map((item) => {
+      const fixed = await completeMissingAuditWithAI(activeSite)
+      const updatedItems = activeSite.items.map((item) => {
         const found = fixed.itemDescriptions?.find((d) => d.id === item.id)
         return found && !item.description.trim()
           ? { ...item, description: found.description }
           : item
       })
-      onUpdateBranchDirect(
+      onUpdateDraftFields(
         {
-          heroSubtitle:
-            activeBranchState.heroSubtitle.trim() || fixed.heroSubtitle || '',
+          heroSubtitle: activeSite.heroSubtitle.trim() || fixed.heroSubtitle || '',
           items: updatedItems
         },
-        true
+        'Faltantes completados IA'
       )
       onShowToast('✨ Faltantes completados con IA')
     })
@@ -443,7 +440,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
   const handleGenerateWhatsAppLaunch = () => {
     runAIAction('Redactando mensaje de lanzamiento...', async () => {
       const msg = await generateWhatsAppLaunchMessageWithAI({
-        branch: activeBranchState,
+        branch: activeSite,
         fullDomain
       })
       setAiLaunchMessage(msg)
@@ -455,7 +452,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
     if (!file || !currentItem) return
     try {
       const dataUrl = await resizeImageFileToDataUrl(file, 640, 0.78)
-      onUpdateCatalogItem(safeIndex, { image: dataUrl }, true)
+      onUpdateCatalogItem(safeIndex, { image: dataUrl }, true, `Foto: ${currentItem.name}`)
       setShowGalleryPicker(false)
       if (hasAIKey) {
         handleAnalyzePhotoWithAI(safeIndex, dataUrl)
@@ -469,13 +466,14 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
 
   const handleSingleImageUpload = async (
     e: React.ChangeEvent<HTMLInputElement>,
-    field: 'logoDataUrl' | 'heroImageDataUrl' | 'storyImageDataUrl'
+    field: 'heroImageDataUrl' | 'storyImageDataUrl',
+    label: string
   ) => {
     const file = e.target.files?.[0]
     if (!file) return
     try {
-      const dataUrl = await resizeImageFileToDataUrl(file, field === 'logoDataUrl' ? 280 : 720, 0.8)
-      onUpdateBranchDirect({ [field]: dataUrl }, true)
+      const dataUrl = await resizeImageFileToDataUrl(file, 720, 0.8)
+      onUpdateDraftFields({ [field]: dataUrl }, label)
       onShowToast('✓ Imagen actualizada en vivo')
     } catch (err) {
       console.error('Image upload error:', err)
@@ -484,64 +482,87 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
     }
   }
 
-  const commitDirectDraft = () => {
-    if (!selectedElement) return
-    if (selectedElement === 'brand' && directDraft !== activeBranchState.businessName) {
-      onUpdateBranchDirect({ businessName: directDraft }, true)
-    } else if (selectedElement === 'promoBanner' && directDraft !== activeBranchState.promoText) {
-      onUpdateBranchDirect({ promoText: directDraft }, true)
-    } else if (selectedElement === 'heroBadge' && directDraft !== activeBranchState.heroBadge) {
-      onUpdateBranchDirect({ heroBadge: directDraft }, true)
-    } else if (selectedElement === 'heroTitle' && directDraft !== activeBranchState.heroTitle) {
-      onUpdateBranchDirect({ heroTitle: directDraft }, true)
-    } else if (
-      selectedElement === 'heroSubtitle' &&
-      directDraft !== activeBranchState.heroSubtitle
-    ) {
-      onUpdateBranchDirect({ heroSubtitle: directDraft }, true)
-    } else if (selectedElement === 'ctaButton' && directDraft !== activeBranchState.buttonText) {
-      onUpdateBranchDirect({ buttonText: directDraft }, true)
-    } else if (
-      selectedElement === 'catalogSection' &&
-      directDraft !== activeBranchState.catalogTitle
-    ) {
-      onUpdateBranchDirect({ catalogTitle: directDraft }, true)
-    }
-  }
-
   const handleToggleSectionVisibility = (sec: SectionKey) => {
-    const isHidden = activeBranchState.hiddenSections.includes(sec)
+    const isHidden = activeSite.hiddenSections.includes(sec)
     const nextHidden = isHidden
-      ? activeBranchState.hiddenSections.filter((s) => s !== sec)
-      : [...activeBranchState.hiddenSections, sec]
-    onUpdateBranchDirect({ hiddenSections: nextHidden }, true)
+      ? activeSite.hiddenSections.filter((s) => s !== sec)
+      : [...activeSite.hiddenSections, sec]
+    onUpdateDraftFields({ hiddenSections: nextHidden }, 'Visibilidad de secciones')
   }
 
   const handleMoveSection = (sec: SectionKey, dir: 'up' | 'down') => {
-    const order = [...activeBranchState.sectionOrder]
+    const order = [...activeSite.sectionOrder]
     const idx = order.indexOf(sec)
     if (idx === -1) return
     const targetIdx = dir === 'up' ? idx - 1 : idx + 1
     if (targetIdx < 0 || targetIdx >= order.length) return
     const [moved] = order.splice(idx, 1)
     order.splice(targetIdx, 0, moved)
-    onUpdateBranchDirect({ sectionOrder: order }, true)
+    onUpdateDraftFields({ sectionOrder: order }, 'Orden de secciones')
   }
 
-  const auditChecks = computeDynamicAudit(activeBranchState)
+  const handleDockedChatSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const trimmed = quickDockedChat.trim()
+    if (!trimmed || aiBusyLabel) return
+    onSwitchTab('chat')
+    const ok = await onSendChatMessage(trimmed)
+    if (ok) {
+      setQuickDockedChat('')
+    }
+  }
+
+  const auditChecks = computeDynamicAudit(activeSite)
   const hasAutoFixableAudit = auditChecks.some((c) => !c.ok && c.canAutoFixWithAI)
-  const slugBase = customSlug || 'mi-negocio'
+  const slugBase = project.customSlug || 'mi-negocio'
   const domainPe = `${slugBase}.pe`
   const domainFree = `${slugBase}.mak-it.app`
-  const d = activeBranchState.design
+  const d = activeSite.design
+
+  const branchA =
+    project.branches.find((b) => b.id === compareBranchIds[0]) || project.branches[0]
+  const branchB =
+    project.branches.find((b) => b.id === compareBranchIds[1]) ||
+    project.branches[1] ||
+    project.branches[0]
+
+  const renderDockedQuickChat = () => (
+    <form
+      onSubmit={handleDockedChatSubmit}
+      className="mt-4 pt-3 border-t border-slate-200/80 flex items-center gap-2"
+    >
+      <div className="flex-1 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-violet-50/70 border border-violet-200 focus-within:ring-2 focus-within:ring-violet-500">
+        <MessageSquare className="w-3.5 h-3.5 text-violet-600 shrink-0" />
+        <input
+          type="text"
+          value={quickDockedChat}
+          onChange={(e) => setQuickDockedChat(e.target.value)}
+          disabled={Boolean(aiBusyLabel)}
+          placeholder={
+            selectedElement
+              ? `Pedir cambio IA en ${getSelectedElementDisplayLabel(selectedElement, activeSite)}...`
+              : 'Pedir un cambio rápido en el chat IA...'
+          }
+          className="w-full text-xs font-medium bg-transparent text-slate-800 placeholder:text-slate-500 focus:outline-none"
+        />
+      </div>
+      <button
+        type="submit"
+        disabled={!quickDockedChat.trim() || Boolean(aiBusyLabel)}
+        className="px-3 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-45 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer shrink-0"
+      >
+        <Send className="w-3.5 h-3.5" />
+      </button>
+    </form>
+  )
 
   return (
     <div
       data-gaze-zone="center"
-      className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-xs flex flex-col justify-between h-full"
+      className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-xs flex flex-col justify-between h-full"
     >
-      <div className="space-y-5">
-        {/* COMPANION HEADER */}
+      <div className="space-y-4">
+        {/* WORKSPACE HEADER */}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-violet-600 to-indigo-600 text-white flex items-center justify-center shadow-xs">
@@ -549,11 +570,11 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-xs font-extrabold text-slate-900">Guía Creativa IA</span>
+                <span className="text-xs font-extrabold text-slate-900">Estudio Makit IA</span>
                 <button
                   type="button"
                   onClick={onOpenKeyModal}
-                  className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full border transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border transition cursor-pointer ${
                     hasAIKey
                       ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
                       : 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
@@ -564,7 +585,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                 </button>
               </div>
               <p className="text-[11px] text-slate-500">
-                La IA moldea el diseño por ti mientras tú armas y tocas tu web en vivo
+                {activeBranch.name} · v{currentVersionNode.seq} ({currentVersionNode.label})
               </p>
             </div>
           </div>
@@ -575,39 +596,69 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
               onClick={onUndo}
               disabled={!canUndo}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 disabled:opacity-40 text-xs font-bold transition cursor-pointer"
-              title="Deshacer (Ctrl+Z)"
+              title="Volver a versión anterior (Ctrl+Z)"
             >
               <Undo2 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Deshacer</span>
-              {undoCount > 0 && <span className="text-[10px] opacity-70">({undoCount})</span>}
+              <span className="hidden sm:inline">Anterior</span>
             </button>
             <button
               type="button"
               onClick={onRedo}
               disabled={!canRedo}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 disabled:opacity-40 text-xs font-bold transition cursor-pointer"
-              title="Rehacer (Ctrl+Y)"
+              title="Ir a versión siguiente (Ctrl+Y)"
             >
               <Redo2 className="w-3.5 h-3.5" />
-              {redoCount > 0 && <span className="text-[10px] opacity-70">({redoCount})</span>}
             </button>
           </div>
         </div>
 
+        {/* FLUID NON-LINEAR WORKSPACE TABS (NO RIGID STEPS) */}
+        {!project.compareMode && (
+          <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200/80">
+            {(
+              [
+                { id: 'chat', label: 'Chat IA', icon: MessageSquare },
+                { id: 'catalog', label: `Catálogo (${items.length})`, icon: ShoppingBag },
+                { id: 'design', label: 'Diseño', icon: Palette },
+                { id: 'publish', label: project.isPublished ? 'En línea' : 'Publicar', icon: Globe }
+              ] as { id: WorkspaceTab; label: string; icon: React.ComponentType<{ className?: string }> }[]
+            ).map((tab) => {
+              const Icon = tab.icon
+              const active = project.activeTab === tab.id
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => onSwitchTab(tab.id)}
+                  className={`py-2 px-1.5 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1 transition cursor-pointer truncate ${
+                    active
+                      ? 'bg-white text-violet-800 shadow-2xs border border-slate-200/80'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{tab.label}</span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+
         {/* AI Busy / Error Feedback */}
         {aiBusyLabel && (
-          <div className="p-3 rounded-xl bg-violet-50 border border-violet-200 text-violet-900 text-xs font-bold flex items-center gap-2.5 animate-fadeIn">
+          <div className="p-2.5 rounded-xl bg-violet-50 border border-violet-200 text-violet-900 text-xs font-bold flex items-center gap-2 animate-fadeIn">
             <Loader2 className="w-4 h-4 animate-spin text-violet-600 shrink-0" />
             <span>{aiBusyLabel}</span>
           </div>
         )}
 
         {aiError && (
-          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs font-medium flex items-start justify-between gap-2 animate-fadeIn">
+          <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs font-medium flex items-start justify-between gap-2 animate-fadeIn">
             <span>{aiError}</span>
             <button
               type="button"
-              onClick={() => setAiError(null)}
+              onClick={() => onSetAIError(null)}
               className="font-bold text-rose-700 hover:underline shrink-0 cursor-pointer"
             >
               Cerrar
@@ -616,218 +667,182 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
         )}
 
         {/* ============================================================
-            STAGE 1: IDEA E IDENTIDAD (SIN RUBROS FIJOS NI MENÚ PRECANSADO)
+            COMPARE MODE (SIDE-BY-SIDE BRANCHES IN VERSION TREE)
            ============================================================ */}
-        {currentStep === 1 && (
+        {project.compareMode ? (
           <div className="space-y-4 animate-fadeIn">
-            <div className="p-4 rounded-2xl bg-gradient-to-br from-violet-50/90 to-indigo-50/60 border border-violet-200/80 space-y-1.5">
-              <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
-                ¡Hola! Cuéntame sobre tu negocio
-              </h1>
-              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                No hay plantillas cerradas ni listas prearmadas: dime qué ofreces y la IA moldeará colores, estructura y textos a tu medida. Luego tú agregas tus propios {activeBranchState.itemPlural}.
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h1 className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight flex items-center gap-1.5">
+                  <Columns2 className="w-4 h-4 text-violet-600" />
+                  Comparar ramas de tu web
+                </h1>
+                <p className="text-xs text-slate-500">
+                  Elige dos ramas de tu línea de versiones para compararlas en vivo.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onSetCompareMode(false)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Volver a editar
+              </button>
             </div>
 
-            {!hasAIKey && (
-              <div className="p-3.5 rounded-2xl border border-amber-300 bg-amber-50/80 flex flex-wrap items-center justify-between gap-2.5">
-                <div className="text-xs text-amber-950">
-                  <strong>Paso previo rápido:</strong> conecta tu clave de Gemini para que la IA pueda moldear tu web desde aquí.
-                </div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs">
                 <button
                   type="button"
-                  onClick={onOpenKeyModal}
-                  className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-xs font-extrabold cursor-pointer shrink-0"
+                  onClick={() => onSetCompareLayout('split')}
+                  className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
+                    compareLayout === 'split'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-500'
+                  }`}
                 >
-                  Conectar Gemini ahora
+                  Lado a Lado
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSetCompareLayout('single')}
+                  className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
+                    compareLayout === 'single'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-500'
+                  }`}
+                >
+                  Vista única
                 </button>
               </div>
-            )}
-
-            {/* Open Question 1: What do you offer? */}
-            <div className="space-y-2.5">
-              <label className="block text-sm font-extrabold text-slate-900">
-                1. ¿Qué vas a vender o qué servicio ofreces?
-              </label>
-              <input
-                type="text"
-                value={activeBranchState.businessConcept}
-                onChange={(e) => onUpdateBaseFields({ businessConcept: e.target.value })}
-                placeholder="Ej: Tortas artesanales, Barbería moderna, Ropa deportiva, Consultorio..."
-                className="w-full px-3.5 py-2.5 text-xs sm:text-sm font-semibold bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-500"
-              />
-              <div className="flex flex-wrap gap-1.5">
-                {INSPIRATION_CHIPS.map((idea) => {
-                  const active = activeBranchState.businessConcept === idea
-                  return (
-                    <button
-                      key={idea}
-                      type="button"
-                      onClick={() => onUpdateBaseFields({ businessConcept: idea })}
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition cursor-pointer ${
-                        active
-                          ? 'bg-violet-600 text-white border-violet-700'
-                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-violet-300 hover:text-slate-900'
-                      }`}
-                    >
-                      {idea}
-                    </button>
-                  )
-                })}
-              </div>
             </div>
 
-            {/* Open Question 2: Vibe / Personality */}
-            <div className="space-y-2">
-              <span className="block text-sm font-extrabold text-slate-900">
-                2. ¿Qué sensación quieres transmitir?
-              </span>
-              <div className="grid grid-cols-2 gap-2">
-                {PERSONALITY_VIBES.map((vibe) => {
-                  const isSel = activeBranchState.personalityMood === vibe.id
-                  return (
-                    <button
-                      key={vibe.id}
-                      type="button"
-                      onClick={() => onUpdateBaseFields({ personalityMood: vibe.id })}
-                      className={`p-3 rounded-2xl border-2 text-left transition cursor-pointer ${
-                        isSel
-                          ? 'border-violet-600 bg-violet-50/70 shadow-2xs'
-                          : 'border-slate-200 bg-white hover:border-slate-300'
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5 text-xs sm:text-sm font-extrabold text-slate-900">
-                        <span>{vibe.emoji}</span>
-                        <span>{vibe.label}</span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">{vibe.hint}</p>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-
-            {/* Open Question 3: Name, AI Name Ideas, WhatsApp, Hours & Logo */}
-            <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-bold text-slate-700">
-                      Nombre de tu negocio
-                    </label>
-                    <button
-                      type="button"
-                      disabled={Boolean(aiBusyLabel)}
-                      onClick={handleSuggestNames}
-                      className="text-[11px] font-bold text-violet-700 hover:underline flex items-center gap-1 cursor-pointer"
-                    >
-                      <Sparkles className="w-3 h-3" /> Sugerir ideas
-                    </button>
-                  </div>
-                  <input
-                    type="text"
-                    value={activeBranchState.businessName}
-                    onChange={(e) => onUpdateBaseFields({ businessName: e.target.value })}
-                    placeholder="Ej: Dulce Encanto, Barbería Leo..."
-                    className="w-full px-3 py-2 text-xs sm:text-sm font-semibold bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    WhatsApp para pedidos o citas
-                  </label>
-                  <div className="flex items-center rounded-xl border border-slate-300 bg-white overflow-hidden focus-within:ring-2 focus-within:ring-violet-500">
-                    <span className="px-2.5 py-2 bg-emerald-50 text-emerald-800 font-extrabold text-xs border-r border-slate-200 select-none">
-                      🇵🇪 +51
-                    </span>
-                    <input
-                      type="tel"
-                      inputMode="numeric"
-                      maxLength={11}
-                      value={activeBranchState.whatsappNumber}
-                      onChange={(e) =>
-                        onUpdateBaseFields({
-                          whatsappNumber: sanitizeWhatsappDigits(e.target.value)
-                        })
-                      }
-                      placeholder="987654321"
-                      className="w-full px-3 py-2 text-xs sm:text-sm font-bold text-slate-800 focus:outline-none"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {nameSuggestions.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5 pt-0.5 animate-fadeIn">
-                  <span className="text-[11px] font-bold text-violet-900">Ideas IA:</span>
-                  {nameSuggestions.map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      onClick={() => {
-                        onUpdateBaseFields({ businessName: n })
-                        setNameSuggestions([])
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {[0, 1].map((slot) => {
+                const currentBranchObj = slot === 0 ? branchA : branchB
+                const headSnap =
+                  project.versions[currentBranchObj.headVersionId]?.snapshot || activeSite
+                const isActive = project.activeBranchId === currentBranchObj.id
+                return (
+                  <div
+                    key={slot}
+                    className={`p-3 rounded-2xl border-2 space-y-2 ${
+                      isActive
+                        ? 'border-violet-600 bg-violet-50/40'
+                        : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    <select
+                      value={currentBranchObj.id}
+                      onChange={(e) => {
+                        const nextIds: [string, string] =
+                          slot === 0
+                            ? [e.target.value, branchB.id]
+                            : [branchA.id, e.target.value]
+                        onSetCompareBranchIds(nextIds)
+                        setCompareVerdict(null)
                       }}
-                      className="px-2.5 py-1 rounded-full bg-violet-100 hover:bg-violet-200 text-violet-900 text-xs font-bold cursor-pointer"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-extrabold text-slate-900"
                     >
-                      {n}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="text"
-                  value={activeBranchState.addressOrHours}
-                  onChange={(e) => onUpdateBaseFields({ addressOrHours: e.target.value })}
-                  placeholder="Opcional: Horario o zona (Ej: Lun–Sáb 9am–8pm · Delivery)"
-                  className="flex-1 min-w-[200px] px-3 py-2 text-xs font-medium bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-400"
-                />
-                <input
-                  ref={logoInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={(e) => handleSingleImageUpload(e, 'logoDataUrl')}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => logoInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer shrink-0"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  {activeBranchState.logoDataUrl ? 'Cambiar logo' : 'Subir logo (opc.)'}
-                </button>
-              </div>
+                      {project.branches.map((br) => (
+                        <option key={br.id} value={br.id}>
+                          {br.name} (v{project.versions[br.headVersionId]?.seq ?? 1})
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-xs font-bold text-slate-800 line-clamp-2">
+                      &ldquo;{headSnap.heroTitle}&rdquo;
+                    </p>
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => onSwitchBranch(currentBranchObj.id)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                          isActive
+                            ? 'bg-violet-600 text-white'
+                            : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+                        }`}
+                      >
+                        {isActive ? '✓ Activa' : 'Activar esta'}
+                      </button>
+                      {currentBranchObj.id !== 'main' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onPromoteBranchToMain(currentBranchObj.id)
+                            onSetCompareMode(false)
+                          }}
+                          className="text-[11px] font-extrabold text-orange-700 hover:underline cursor-pointer"
+                        >
+                          Adoptar en Principal
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
             </div>
 
-            {/* AI Tool-Calling Entry CTA */}
             <button
               type="button"
-              disabled={Boolean(aiBusyLabel)}
-              onClick={handleMoldInitialSite}
-              className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 disabled:opacity-60 text-white font-extrabold text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer"
+              disabled={Boolean(aiBusyLabel) || branchA.id === branchB.id}
+              onClick={handleCompareBranchesWithAI}
+              className="w-full py-2.5 px-4 rounded-xl bg-violet-50 hover:bg-violet-100 disabled:opacity-50 border border-violet-200 text-violet-900 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <Sparkles className="w-4 h-4" />
-              Moldear mi página web con IA
+              <Sparkles className="w-4 h-4 text-violet-600" />
+              Preguntar a Gemini cuál versión conviene más
             </button>
+
+            {compareVerdict && (
+              <div className="p-3.5 rounded-xl border border-violet-300 bg-violet-50/80 space-y-1 animate-fadeIn">
+                <div className="text-xs font-extrabold text-violet-950">
+                  ✨ {compareVerdict.headline}
+                </div>
+                <p className="text-xs text-violet-900">{compareVerdict.reason}</p>
+              </div>
+            )}
           </div>
+        ) : null}
+
+        {/* ============================================================
+            TAB 1: CHAT IA + SELECCIÓN CONTEXTUAL + BASE GUIADA
+           ============================================================ */}
+        {!project.compareMode && project.activeTab === 'chat' && (
+          <MiniChatPanel
+            site={activeSite}
+            messages={activeBranch.messages}
+            selectedElement={selectedElement}
+            hasAIKey={hasAIKey}
+            aiBusyLabel={aiBusyLabel}
+            focusChatTick={focusChatTick}
+            onOpenKeyModal={onOpenKeyModal}
+            onSendChatMessage={onSendChatMessage}
+            onMoldInitialSite={handleMoldInitialSite}
+            onUpdateDraftFields={onUpdateDraftFields}
+            onCommitDraft={onCommitDraft}
+            onUpdateDesignDirect={onUpdateDesignDirect}
+            onUpdateCatalogItem={onUpdateCatalogItem}
+            onSelectElement={onSelectElement}
+            onSelectVersion={onSelectVersion}
+            onSwitchTab={onSwitchTab}
+            onShowToast={onShowToast}
+            onSetAIError={onSetAIError}
+          />
         )}
 
         {/* ============================================================
-            STAGE 2: TUS PRODUCTOS (CONSTRUCCIÓN PROPIA DEL USUARIO)
+            TAB 2: CATÁLOGO (PRODUCTOS / SERVICIOS DEL USUARIO)
            ============================================================ */}
-        {currentStep === 2 && (
+        {!project.compareMode && project.activeTab === 'catalog' && (
           <div className="space-y-4 animate-fadeIn">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
-                  Arma tu lista de {activeBranchState.itemPlural}
+                <h1 className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight">
+                  Tu lista de {activeSite.itemPlural}
                 </h1>
-                <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                  Agrega tus {activeBranchState.itemPlural} reales. Si subes una foto, la IA puede redactar el nombre y descripción por ti.
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Agrega tus {activeSite.itemPlural} reales. Si subes una foto, la IA puede redactar el nombre y descripción.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -851,7 +866,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-xs font-extrabold shadow-xs transition cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  Agregar {activeBranchState.itemSingular}
+                  Agregar {activeSite.itemSingular}
                 </button>
               </div>
             </div>
@@ -860,7 +875,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
               <div className="p-6 rounded-2xl border-2 border-dashed border-slate-300 text-center space-y-3 bg-slate-50/80">
                 <div className="space-y-1">
                   <p className="text-sm font-extrabold text-slate-800">
-                    Tu catálogo empieza limpio, listo para tus propios {activeBranchState.itemPlural}
+                    Tu catálogo está listo para tus propios {activeSite.itemPlural}
                   </p>
                   <p className="text-xs text-slate-500 max-w-md mx-auto">
                     Crea uno desde cero o sube una foto de lo que vendes para que la IA te ayude a describirlo.
@@ -876,7 +891,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                     }}
                     className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-extrabold shadow-xs cursor-pointer"
                   >
-                    <Plus className="w-4 h-4" /> Crear mi primer {activeBranchState.itemSingular}
+                    <Plus className="w-4 h-4" /> Crear mi primer {activeSite.itemSingular}
                   </button>
 
                   <button
@@ -928,7 +943,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                   <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
                       <span className="text-xs font-extrabold text-slate-800">
-                        Editando: {currentItem.name || `Nuevo ${activeBranchState.itemSingular}`}
+                        Editando: {currentItem.name || `Nuevo ${activeSite.itemSingular}`}
                       </span>
                       <div className="flex items-center gap-1">
                         <button
@@ -973,7 +988,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                       <div className="sm:col-span-8 space-y-3">
                         <div>
                           <label className="block text-xs font-bold text-slate-700 mb-1">
-                            Nombre del {activeBranchState.itemSingular}
+                            Nombre del {activeSite.itemSingular}
                           </label>
                           <input
                             type="text"
@@ -981,7 +996,13 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                             onChange={(e) =>
                               onUpdateCatalogItem(safeIndex, { name: e.target.value })
                             }
-                            placeholder={`Ej: Torta de chocolate, Corte clásico...`}
+                            onBlur={() =>
+                              onCommitDraft(
+                                `Editado: ${currentItem.name}`,
+                                `item:${currentItem.id}`
+                              )
+                            }
+                            placeholder="Ej: Torta de chocolate, Corte clásico..."
                             className="w-full text-xs sm:text-sm font-semibold px-3 py-2 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-400"
                           />
                         </div>
@@ -1005,6 +1026,12 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                                     price: Math.max(0, parseFloat(e.target.value) || 0)
                                   })
                                 }
+                                onBlur={() =>
+                                  onCommitDraft(
+                                    `Precio: ${currentItem.name}`,
+                                    `item:${currentItem.id}`
+                                  )
+                                }
                                 placeholder="0.00"
                                 className="w-full px-2.5 py-2 text-xs sm:text-sm font-bold text-slate-900 focus:outline-none"
                               />
@@ -1017,13 +1044,18 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                             </label>
                             <select
                               value={
-                                activeBranchState.categories.includes(currentItem.category)
+                                activeSite.categories.includes(currentItem.category)
                                   ? currentItem.category
                                   : '__new__'
                               }
                               onChange={(e) => {
                                 if (e.target.value !== '__new__') {
-                                  onUpdateCatalogItem(safeIndex, { category: e.target.value })
+                                  onUpdateCatalogItem(
+                                    safeIndex,
+                                    { category: e.target.value },
+                                    true,
+                                    `Categoría: ${currentItem.name}`
+                                  )
                                 } else {
                                   setNewCategoryName('')
                                   onUpdateCatalogItem(safeIndex, { category: 'Nueva' })
@@ -1031,14 +1063,14 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                               }}
                               className="w-full text-xs font-semibold px-2.5 py-2 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-400"
                             >
-                              {activeBranchState.categories.map((cat) => (
+                              {activeSite.categories.map((cat) => (
                                 <option key={cat} value={cat}>
                                   {cat}
                                 </option>
                               ))}
                               <option value="__new__">+ Crear categoría...</option>
                             </select>
-                            {!activeBranchState.categories.includes(currentItem.category) && (
+                            {!activeSite.categories.includes(currentItem.category) && (
                               <div className="flex gap-1 mt-1.5">
                                 <input
                                   type="text"
@@ -1054,10 +1086,11 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                                   type="button"
                                   onClick={() => {
                                     const cat = (newCategoryName || currentItem.category).trim()
-                                    if (cat && !activeBranchState.categories.includes(cat)) {
-                                      onUpdateBranchDirect({
-                                        categories: [...activeBranchState.categories, cat]
-                                      })
+                                    if (cat && !activeSite.categories.includes(cat)) {
+                                      onUpdateDraftFields(
+                                        { categories: [...activeSite.categories, cat] },
+                                        `Nueva categoría: ${cat}`
+                                      )
                                     }
                                   }}
                                   className="px-2 py-1 rounded-lg bg-violet-600 text-white text-[11px] font-bold cursor-pointer"
@@ -1076,9 +1109,18 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                             </label>
                             <div className="flex flex-wrap gap-1">
                               {[
-                                { label: '✨ Redactar con IA', intent: 'Descripción atractiva y clara para vender' },
-                                { label: '🔥 Resaltar oferta', intent: 'Enfocar en valor, calidad y compra inmediata' },
-                                { label: '✂️ Más corta', intent: 'Muy breve, máximo 12 palabras' }
+                                {
+                                  label: '✨ Redactar con IA',
+                                  intent: 'Descripción atractiva y clara para vender'
+                                },
+                                {
+                                  label: '🔥 Resaltar oferta',
+                                  intent: 'Enfocar en valor, calidad y compra inmediata'
+                                },
+                                {
+                                  label: '✂️ Más corta',
+                                  intent: 'Muy breve, máximo 12 palabras'
+                                }
                               ].map((chip) => (
                                 <button
                                   key={chip.label}
@@ -1100,13 +1142,19 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                             onChange={(e) =>
                               onUpdateCatalogItem(safeIndex, { description: e.target.value })
                             }
+                            onBlur={() =>
+                              onCommitDraft(
+                                `Descripción: ${currentItem.name}`,
+                                `item:${currentItem.id}`
+                              )
+                            }
                             placeholder="Describe tamaño, ingredientes, qué incluye o detalles..."
                             className="w-full text-left text-xs sm:text-sm font-medium px-3 py-2 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-400 resize-none"
                           />
                         </div>
 
-                        {(showWholesaleFields ||
-                          (currentItem.wholesalePrice && currentItem.wholesalePrice > 0)) ? (
+                        {showWholesaleFields ||
+                        (currentItem.wholesalePrice && currentItem.wholesalePrice > 0) ? (
                           <div className="p-2.5 rounded-xl border border-emerald-200 bg-emerald-50/50 space-y-2">
                             <div className="flex items-center justify-between">
                               <span className="text-xs font-bold text-emerald-900">
@@ -1116,10 +1164,12 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                                 type="button"
                                 onClick={() => {
                                   setShowWholesaleFields(false)
-                                  onUpdateCatalogItem(safeIndex, {
-                                    wholesalePrice: null,
-                                    wholesaleLabel: ''
-                                  })
+                                  onUpdateCatalogItem(
+                                    safeIndex,
+                                    { wholesalePrice: null, wholesaleLabel: '' },
+                                    true,
+                                    `Quitó mayor: ${currentItem.name}`
+                                  )
                                 }}
                                 className="text-xs font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
                               >
@@ -1142,6 +1192,12 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                                       wholesalePrice: Number.isFinite(val) && val > 0 ? val : null
                                     })
                                   }}
+                                  onBlur={() =>
+                                    onCommitDraft(
+                                      `Por mayor: ${currentItem.name}`,
+                                      `item:${currentItem.id}`
+                                    )
+                                  }
                                   placeholder="Ej: 30.00"
                                   className="w-full px-2 py-1.5 text-xs font-bold text-slate-900 focus:outline-none"
                                 />
@@ -1151,6 +1207,12 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                                 value={currentItem.wholesaleLabel || ''}
                                 onChange={(e) =>
                                   onUpdateCatalogItem(safeIndex, { wholesaleLabel: e.target.value })
+                                }
+                                onBlur={() =>
+                                  onCommitDraft(
+                                    `Por mayor: ${currentItem.name}`,
+                                    `item:${currentItem.id}`
+                                  )
                                 }
                                 placeholder="Ej: x docena (6+ und)"
                                 className="text-xs px-2.5 py-1.5 bg-white border border-emerald-200 rounded-lg focus:outline-none"
@@ -1169,7 +1231,12 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
 
                         <PriceCalculator
                           onApplyPrice={(suggested) =>
-                            onUpdateCatalogItem(safeIndex, { price: suggested }, true)
+                            onUpdateCatalogItem(
+                              safeIndex,
+                              { price: suggested },
+                              true,
+                              `Precio: ${currentItem.name}`
+                            )
                           }
                         />
 
@@ -1199,9 +1266,10 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                                 safeIndex,
                                 {
                                   isFeatured: e.target.checked,
-                                  badge: e.target.checked ? activeBranchState.featuredBadge : undefined
+                                  badge: e.target.checked ? activeSite.featuredBadge : undefined
                                 },
-                                true
+                                true,
+                                `${e.target.checked ? 'Destacado' : 'Sin destacar'}: ${currentItem.name}`
                               )
                             }
                             className="w-4 h-4 accent-amber-500 cursor-pointer"
@@ -1264,7 +1332,12 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                                 key={opt.id}
                                 type="button"
                                 onClick={() => {
-                                  onUpdateCatalogItem(safeIndex, { image: opt.image }, true)
+                                  onUpdateCatalogItem(
+                                    safeIndex,
+                                    { image: opt.image },
+                                    true,
+                                    `Ícono: ${currentItem.name}`
+                                  )
                                   setShowGalleryPicker(false)
                                 }}
                                 title={opt.label}
@@ -1296,19 +1369,18 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                     className="inline-flex items-center gap-1.5 text-xs font-bold text-violet-700 hover:underline cursor-pointer"
                   >
                     <Lightbulb className="w-3.5 h-3.5" />
-                    ¿Necesitas más ideas? Sugerir 3 {activeBranchState.itemPlural} con IA
+                    Sugerir 3 {activeSite.itemPlural} opcionales con IA
                   </button>
                 </div>
               </>
             )}
 
-            {/* Optional AI Item Suggestions */}
             {catalogAISuggestions.length > 0 && (
               <div className="p-3.5 rounded-2xl border border-violet-200 bg-violet-50/70 space-y-2.5 animate-fadeIn">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-extrabold text-violet-950 flex items-center gap-1.5">
                     <Sparkles className="w-4 h-4 text-violet-600" />
-                    Ideas opcionales para tu negocio (elige solo las que quieras):
+                    Ideas opcionales (elige solo las que quieras):
                   </span>
                   <button
                     type="button"
@@ -1358,45 +1430,83 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                 </div>
               </div>
             )}
+
+            {renderDockedQuickChat()}
           </div>
         )}
 
         {/* ============================================================
-            STAGE 3: DISEÑO LIBRE + MANIPULACIÓN DIRECTA GUIADA POR IA
+            TAB 3: DISEÑO MANUAL + EDICIÓN DETALLADA DE SELECCIÓN
            ============================================================ */}
-        {currentStep === 3 && (
+        {!project.compareMode && project.activeTab === 'design' && (
           <div className="space-y-4 animate-fadeIn">
             <div>
-              <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
-                Moldea tu web libremente con IA o tocando a la derecha
+              <h1 className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight">
+                Diseño visual manual y por bloques
               </h1>
-              <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                Haz clic en cualquier bloque o producto de tu web para personalizarlo, o dile a la IA qué estilo probar.
+              <p className="text-xs text-slate-500 mt-0.5">
+                Ajusta colores, distribución y secciones a mano, o toca un bloque a la derecha.
               </p>
             </div>
 
             {!selectedElement ? (
-              /* GLOBAL FREE DESIGN + AI TOOLS WHEN NOTHING SPECIFIC IS SELECTED */
               <div className="space-y-4">
-                {/* Zero-prompt AI Molding Directions */}
-                <div className="p-4 rounded-2xl border border-violet-200 bg-violet-50/50 space-y-2.5">
-                  <span className="text-xs font-extrabold text-violet-950 flex items-center gap-1.5">
-                    <Wand2 className="w-4 h-4 text-violet-600" />
-                    Transformar apariencia completa con IA (herramientas libres):
-                  </span>
+                {/* 1-Click AI Full Style Directions + Fork alternative */}
+                <div className="p-3.5 rounded-2xl border border-violet-200 bg-violet-50/50 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-violet-950 flex items-center gap-1.5">
+                      <Wand2 className="w-4 h-4 text-violet-600" />
+                      Estilos completos con IA:
+                    </span>
+                    <button
+                      type="button"
+                      disabled={Boolean(aiBusyLabel)}
+                      onClick={() =>
+                        handleCreateAlternativeWithAI(
+                          'Estilo visual alternativo contrastante y moderno manteniendo el catálogo'
+                        )
+                      }
+                      className="inline-flex items-center gap-1 text-[11px] font-extrabold text-orange-800 bg-orange-50 hover:bg-orange-100 border border-orange-300 px-2.5 py-1 rounded-lg cursor-pointer"
+                    >
+                      <GitBranch className="w-3 h-3" />
+                      Crear nueva rama IA
+                    </button>
+                  </div>
                   <div className="flex flex-wrap gap-1.5">
                     {[
-                      { label: '🎨 Nueva paleta y estilo', intent: 'Propón una paleta de colores y distribución fresca y distinta para este negocio' },
-                      { label: '✨ Más elegante y boutique', intent: 'Haz que luzca elegante, sofisticada, con tipografía serif o limpia y mucho aire visual' },
-                      { label: '🔥 Más llamativa y directa', intent: 'Usa alto contraste, tonos vibrantes, tarjetas destacadas y enfoque en ventas rápidas' },
-                      { label: '🌿 Cálida y artesanal', intent: 'Colores suaves cálidos, acogedores y diseño cercano con historia del negocio' }
+                      {
+                        short: 'Nueva paleta',
+                        label: '🎨 Nueva paleta y estilo',
+                        intent:
+                          'Propón una paleta de colores y distribución fresca y distinta para este negocio'
+                      },
+                      {
+                        short: 'Elegante',
+                        label: '✨ Más elegante',
+                        intent:
+                          'Haz que luzca elegante, sofisticada, con tipografía serif o limpia y mucho aire visual'
+                      },
+                      {
+                        short: 'Llamativa',
+                        label: '🔥 Más llamativa',
+                        intent:
+                          'Usa alto contraste, tonos vibrantes, tarjetas destacadas y enfoque en ventas rápidas'
+                      },
+                      {
+                        short: 'Cálida',
+                        label: '🌿 Cálida y artesanal',
+                        intent:
+                          'Colores suaves cálidos, acogedores y diseño cercano con historia del negocio'
+                      }
                     ].map((chip) => (
                       <button
                         key={chip.label}
                         type="button"
                         disabled={Boolean(aiBusyLabel)}
-                        onClick={() => handleMoldElementOrPage('wholePage', chip.intent)}
-                        className="px-3 py-1.5 rounded-xl bg-white hover:bg-violet-100 border border-violet-200 text-xs font-bold text-violet-950 transition cursor-pointer"
+                        onClick={() =>
+                          handleMoldElementOrPage('wholePage', chip.intent, chip.short)
+                        }
+                        className="px-2.5 py-1.5 rounded-xl bg-white hover:bg-violet-100 border border-violet-200 text-xs font-bold text-violet-950 transition cursor-pointer"
                       >
                         {chip.label}
                       </button>
@@ -1404,21 +1514,22 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                   </div>
                 </div>
 
-                {/* Free Manual Visual Controls */}
-                <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-3.5">
+                {/* Manual Color Pickers */}
+                <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-3">
                   <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-800">
                     <Palette className="w-4 h-4 text-blue-600" />
-                    Ajuste libre a tu gusto (colores, diseño y formas)
+                    Colores, distribución y formas
                   </div>
 
-                  {/* Free Color Pickers + Curated Accent */}
                   <div className="grid grid-cols-3 gap-2">
                     <label className="p-2 rounded-xl bg-white border border-slate-200 flex items-center justify-between gap-2 cursor-pointer">
                       <span className="text-[11px] font-bold text-slate-700">Fondo</span>
                       <input
                         type="color"
                         value={d.pageBg.startsWith('#') ? d.pageBg : '#ffffff'}
-                        onChange={(e) => onUpdateDesignDirect({ pageBg: e.target.value }, true)}
+                        onChange={(e) =>
+                          onUpdateDesignDirect({ pageBg: e.target.value }, 'Color de fondo')
+                        }
                         className="w-7 h-7 rounded cursor-pointer border-0 bg-transparent"
                       />
                     </label>
@@ -1427,7 +1538,9 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                       <input
                         type="color"
                         value={d.heroBg.startsWith('#') ? d.heroBg : '#f5f3ff'}
-                        onChange={(e) => onUpdateDesignDirect({ heroBg: e.target.value }, true)}
+                        onChange={(e) =>
+                          onUpdateDesignDirect({ heroBg: e.target.value }, 'Color de portada')
+                        }
                         className="w-7 h-7 rounded cursor-pointer border-0 bg-transparent"
                       />
                     </label>
@@ -1436,7 +1549,9 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                       <input
                         type="color"
                         value={d.accentColor.startsWith('#') ? d.accentColor : '#6d28d9'}
-                        onChange={(e) => onUpdateDesignDirect({ accentColor: e.target.value }, true)}
+                        onChange={(e) =>
+                          onUpdateDesignDirect({ accentColor: e.target.value }, 'Color acento')
+                        }
                         className="w-7 h-7 rounded cursor-pointer border-0 bg-transparent"
                       />
                     </label>
@@ -1447,17 +1562,20 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                       <button
                         key={hex}
                         type="button"
-                        onClick={() => onUpdateDesignDirect({ accentColor: hex }, true)}
+                        onClick={() =>
+                          onUpdateDesignDirect({ accentColor: hex }, 'Color de acento')
+                        }
                         style={{ backgroundColor: hex }}
                         className={`w-6 h-6 rounded-full border-2 cursor-pointer ${
-                          d.accentColor === hex ? 'border-slate-900 scale-110' : 'border-white shadow-xs'
+                          d.accentColor === hex
+                            ? 'border-slate-900 scale-110'
+                            : 'border-white shadow-xs'
                         }`}
                         title={hex}
                       />
                     ))}
                   </div>
 
-                  {/* Hero Layout */}
                   <div>
                     <span className="block text-xs font-bold text-slate-700 mb-1.5">
                       Distribución de portada
@@ -1474,7 +1592,12 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                         <button
                           key={hl.id}
                           type="button"
-                          onClick={() => onUpdateDesignDirect({ heroLayout: hl.id }, true)}
+                          onClick={() =>
+                            onUpdateDesignDirect(
+                              { heroLayout: hl.id },
+                              `Portada: ${hl.label}`
+                            )
+                          }
                           className={`py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
                             d.heroLayout === hl.id
                               ? 'bg-slate-900 text-white border-slate-900'
@@ -1487,7 +1610,6 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                     </div>
                   </div>
 
-                  {/* Catalog Layout */}
                   <div>
                     <span className="block text-xs font-bold text-slate-700 mb-1.5">
                       Forma de mostrar el catálogo
@@ -1504,7 +1626,12 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                         <button
                           key={cl.id}
                           type="button"
-                          onClick={() => onUpdateDesignDirect({ catalogLayout: cl.id }, true)}
+                          onClick={() =>
+                            onUpdateDesignDirect(
+                              { catalogLayout: cl.id },
+                              `Catálogo: ${cl.label}`
+                            )
+                          }
                           className={`py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
                             d.catalogLayout === cl.id
                               ? 'bg-slate-900 text-white border-slate-900'
@@ -1517,10 +1644,11 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                     </div>
                   </div>
 
-                  {/* Font + Card Radius + Card Style */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <span className="block text-xs font-bold text-slate-700 mb-1">Tipografía</span>
+                      <span className="block text-xs font-bold text-slate-700 mb-1">
+                        Tipografía
+                      </span>
                       <div className="flex gap-1">
                         {(
                           [
@@ -1532,7 +1660,9 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                           <button
                             key={f.id}
                             type="button"
-                            onClick={() => onUpdateDesignDirect({ fontStyle: f.id }, true)}
+                            onClick={() =>
+                              onUpdateDesignDirect({ fontStyle: f.id }, `Letra: ${f.label}`)
+                            }
                             className={`flex-1 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
                               d.fontStyle === f.id
                                 ? 'bg-slate-900 text-white border-slate-900'
@@ -1559,7 +1689,9 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                           <button
                             key={r.id}
                             type="button"
-                            onClick={() => onUpdateDesignDirect({ cardRadius: r.id }, true)}
+                            onClick={() =>
+                              onUpdateDesignDirect({ cardRadius: r.id }, `Bordes: ${r.label}`)
+                            }
                             className={`flex-1 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
                               d.cardRadius === r.id
                                 ? 'bg-slate-900 text-white border-slate-900'
@@ -1574,7 +1706,9 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                   </div>
 
                   <div>
-                    <span className="block text-xs font-bold text-slate-700 mb-1">Estilo de tarjetas</span>
+                    <span className="block text-xs font-bold text-slate-700 mb-1">
+                      Estilo de tarjetas
+                    </span>
                     <div className="grid grid-cols-4 gap-1.5">
                       {(
                         [
@@ -1587,7 +1721,12 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                         <button
                           key={cs.id}
                           type="button"
-                          onClick={() => onUpdateDesignDirect({ cardStyle: cs.id }, true)}
+                          onClick={() =>
+                            onUpdateDesignDirect(
+                              { cardStyle: cs.id },
+                              `Tarjetas: ${cs.label}`
+                            )
+                          }
                           className={`py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
                             d.cardStyle === cs.id
                               ? 'bg-slate-900 text-white border-slate-900'
@@ -1607,13 +1746,13 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                     Orden de secciones de tu página
                   </span>
                   <div className="space-y-1.5">
-                    {activeBranchState.sectionOrder.map((sec, idx) => {
-                      const isHidden = activeBranchState.hiddenSections.includes(sec)
+                    {activeSite.sectionOrder.map((sec, idx) => {
+                      const isHidden = activeSite.hiddenSections.includes(sec)
                       const labels: Record<SectionKey, string> = {
                         promoBanner: 'Franja de anuncio',
                         hero: 'Portada principal',
                         highlights: 'Puntos fuertes',
-                        catalog: activeBranchState.catalogTitle,
+                        catalog: activeSite.catalogTitle,
                         story: 'Nuestra historia',
                         testimonials: 'Opiniones de clientes',
                         contact: 'Contacto y WhatsApp'
@@ -1637,7 +1776,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                             </button>
                             <button
                               type="button"
-                              disabled={idx === activeBranchState.sectionOrder.length - 1}
+                              disabled={idx === activeSite.sectionOrder.length - 1}
                               onClick={() => handleMoveSection(sec, 'down')}
                               className="p-1 rounded hover:bg-slate-200 disabled:opacity-30 cursor-pointer"
                             >
@@ -1664,23 +1803,22 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                 <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900 flex items-center gap-2">
                   <MousePointerClick className="w-4 h-4 text-blue-600 shrink-0" />
                   <span>
-                    Tip: haz clic en cualquier parte de tu web a la derecha para editarla en detalle con la IA.
+                    Haz clic en cualquier bloque a la derecha para editarlo aquí o pedirle cambios en el Chat IA.
                   </span>
                 </div>
               </div>
             ) : selectedCatalogItem && selectedCatalogItemIndex >= 0 ? (
-              /* SELECTED PRODUCT CARD IN RIGHT PREVIEW */
               <div className="p-4 rounded-2xl border border-blue-300 bg-blue-50/40 space-y-3.5 animate-fadeIn">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-extrabold text-blue-950">
-                    Editando producto: {selectedCatalogItem.name}
+                    Editando: {selectedCatalogItem.name}
                   </span>
                   <button
                     type="button"
                     onClick={() => onSelectElement(null)}
                     className="text-xs font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
                   >
-                    ← Volver a diseño general
+                    ← Diseño general
                   </button>
                 </div>
 
@@ -1693,11 +1831,16 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                       onChange={(e) =>
                         onUpdateCatalogItem(selectedCatalogItemIndex, { name: e.target.value })
                       }
+                      onBlur={() =>
+                        onCommitDraft(`Editado: ${selectedCatalogItem.name}`, selectedElement)
+                      }
                       className="w-full px-3 py-2 text-xs sm:text-sm font-semibold bg-white border border-blue-200 rounded-xl"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Precio (S/.)</label>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Precio (S/.)
+                    </label>
                     <input
                       type="number"
                       min="0"
@@ -1708,18 +1851,28 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                           price: Math.max(0, parseFloat(e.target.value) || 0)
                         })
                       }
+                      onBlur={() =>
+                        onCommitDraft(`Precio: ${selectedCatalogItem.name}`, selectedElement)
+                      }
                       className="w-full px-3 py-2 text-xs sm:text-sm font-bold bg-white border border-blue-200 rounded-xl"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Descripción</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Descripción
+                  </label>
                   <textarea
                     rows={2}
                     value={selectedCatalogItem.description}
                     onChange={(e) =>
-                      onUpdateCatalogItem(selectedCatalogItemIndex, { description: e.target.value })
+                      onUpdateCatalogItem(selectedCatalogItemIndex, {
+                        description: e.target.value
+                      })
+                    }
+                    onBlur={() =>
+                      onCommitDraft(`Descripción: ${selectedCatalogItem.name}`, selectedElement)
                     }
                     className="w-full px-3 py-2 text-xs sm:text-sm font-medium bg-white border border-blue-200 rounded-xl resize-none"
                   />
@@ -1728,13 +1881,22 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                 <div className="space-y-1.5">
                   <span className="text-xs font-bold text-violet-900 flex items-center gap-1">
                     <Wand2 className="w-3.5 h-3.5 text-violet-600" />
-                    Mejorar este {activeBranchState.itemSingular} con IA:
+                    Mejorar este {activeSite.itemSingular} con IA:
                   </span>
                   <div className="flex flex-wrap gap-1.5">
                     {[
-                      { label: '✨ Más tentador', intent: 'Hacer el nombre y descripción muy atractivos y vendedores' },
-                      { label: '🤝 Más claro', intent: 'Explicarlo en palabras simples y directas' },
-                      { label: '🔥 Enfoque oferta', intent: 'Darle enfoque promocional y añadir etiqueta llamativa' }
+                      {
+                        label: '✨ Más tentador',
+                        intent: 'Hacer el nombre y descripción muy atractivos y vendedores'
+                      },
+                      {
+                        label: '🤝 Más claro',
+                        intent: 'Explicarlo en palabras simples y directas'
+                      },
+                      {
+                        label: '🔥 Enfoque oferta',
+                        intent: 'Darle enfoque promocional y añadir etiqueta llamativa'
+                      }
                     ].map((opt) => (
                       <button
                         key={opt.label}
@@ -1756,47 +1918,20 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                 </div>
               </div>
             ) : (
-              /* SELECTED SPECIFIC ELEMENT / SECTION ON THE CANVAS */
               <div className="p-4 rounded-2xl border border-blue-300 bg-blue-50/40 space-y-3.5 animate-fadeIn">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-extrabold text-blue-950">
-                    Seleccionaste:{' '}
-                    {selectedElement === 'navbar'
-                      ? 'Barra superior'
-                      : selectedElement === 'brand'
-                      ? 'Tu Marca / Logo'
-                      : selectedElement === 'promoBanner'
-                      ? 'Franja de anuncio'
-                      : selectedElement === 'heroSection'
-                      ? 'Portada completa'
-                      : selectedElement === 'heroBadge'
-                      ? 'Etiqueta de portada'
-                      : selectedElement === 'heroTitle'
-                      ? 'Título principal'
-                      : selectedElement === 'heroSubtitle'
-                      ? 'Subtítulo'
-                      : selectedElement === 'ctaButton'
-                      ? 'Botón principal'
-                      : selectedElement === 'highlightsSection'
-                      ? 'Puntos fuertes'
-                      : selectedElement === 'catalogSection'
-                      ? 'Sección de Catálogo'
-                      : selectedElement === 'storySection'
-                      ? 'Nuestra historia'
-                      : selectedElement === 'testimonialsSection'
-                      ? 'Opiniones de clientes'
-                      : 'Contacto y pagos'}
+                    Seleccionaste: {getSelectedElementDisplayLabel(selectedElement, activeSite)}
                   </span>
                   <button
                     type="button"
                     onClick={() => onSelectElement(null)}
                     className="text-xs font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
                   >
-                    ← Volver a diseño general
+                    ← Diseño general
                   </button>
                 </div>
 
-                {/* Text Input + AI 3-Option Suggestions for Text Elements */}
                 {(selectedElement === 'brand' ||
                   selectedElement === 'promoBanner' ||
                   selectedElement === 'heroBadge' ||
@@ -1807,31 +1942,62 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                   <div className="space-y-3">
                     <input
                       type="text"
-                      value={directDraft}
+                      value={
+                        selectedElement === 'brand'
+                          ? activeSite.businessName
+                          : selectedElement === 'promoBanner'
+                          ? activeSite.promoText
+                          : selectedElement === 'heroBadge'
+                          ? activeSite.heroBadge
+                          : selectedElement === 'heroTitle'
+                          ? activeSite.heroTitle
+                          : selectedElement === 'heroSubtitle'
+                          ? activeSite.heroSubtitle
+                          : selectedElement === 'ctaButton'
+                          ? activeSite.buttonText
+                          : activeSite.catalogTitle
+                      }
                       onChange={(e) => {
                         const val = e.target.value
-                        setDirectDraft(val)
-                        if (selectedElement === 'brand') onUpdateBranchDirect({ businessName: val }, false)
-                        if (selectedElement === 'promoBanner') onUpdateBranchDirect({ promoText: val }, false)
-                        if (selectedElement === 'heroBadge') onUpdateBranchDirect({ heroBadge: val }, false)
-                        if (selectedElement === 'heroTitle') onUpdateBranchDirect({ heroTitle: val }, false)
-                        if (selectedElement === 'heroSubtitle') onUpdateBranchDirect({ heroSubtitle: val }, false)
-                        if (selectedElement === 'ctaButton') onUpdateBranchDirect({ buttonText: val }, false)
-                        if (selectedElement === 'catalogSection') onUpdateBranchDirect({ catalogTitle: val }, false)
+                        if (selectedElement === 'brand')
+                          onUpdateDraftFields({ businessName: val })
+                        if (selectedElement === 'promoBanner')
+                          onUpdateDraftFields({ promoText: val })
+                        if (selectedElement === 'heroBadge')
+                          onUpdateDraftFields({ heroBadge: val })
+                        if (selectedElement === 'heroTitle')
+                          onUpdateDraftFields({ heroTitle: val })
+                        if (selectedElement === 'heroSubtitle')
+                          onUpdateDraftFields({ heroSubtitle: val })
+                        if (selectedElement === 'ctaButton')
+                          onUpdateDraftFields({ buttonText: val })
+                        if (selectedElement === 'catalogSection')
+                          onUpdateDraftFields({ catalogTitle: val })
                       }}
-                      onBlur={commitDirectDraft}
+                      onBlur={() =>
+                        onCommitDraft(
+                          `Editado: ${getSelectedElementDisplayLabel(selectedElement, activeSite)}`,
+                          selectedElement
+                        )
+                      }
                       className="w-full px-3.5 py-2 text-xs sm:text-sm font-semibold bg-white border border-blue-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
                     />
 
                     <div className="space-y-2">
                       <span className="text-xs font-bold text-violet-900 flex items-center gap-1.5">
                         <Wand2 className="w-3.5 h-3.5 text-violet-600" />
-                        Pide 3 ideas a la IA sin escribir prompts:
+                        Pide 3 ideas a la IA:
                       </span>
                       <div className="flex flex-wrap gap-1.5">
                         {[
-                          { label: '🔥 Más vendedor', intent: 'Más persuasivo y orientado a compra inmediata' },
-                          { label: '🤝 Más cercano', intent: 'Más cálido, amigable y familiar' },
+                          {
+                            label: '🔥 Más vendedor',
+                            intent: 'Más persuasivo y orientado a compra inmediata'
+                          },
+                          {
+                            label: '🤝 Más cercano',
+                            intent: 'Más cálido, amigable y familiar'
+                          },
                           { label: '✂️ Más corto', intent: 'Muy breve y directo para leer rápido' },
                           { label: '✨ Más elegante', intent: 'Más sofisticado y confiable' }
                         ].map((chip) => (
@@ -1854,21 +2020,21 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                               key={idx}
                               type="button"
                               onClick={() => {
+                                const label = `IA: ${getSelectedElementDisplayLabel(selectedElement, activeSite)}`
                                 if (selectedElement === 'brand')
-                                  onUpdateBranchDirect({ businessName: suggestion }, true)
+                                  onUpdateDraftFields({ businessName: suggestion }, label)
                                 if (selectedElement === 'promoBanner')
-                                  onUpdateBranchDirect({ promoText: suggestion }, true)
+                                  onUpdateDraftFields({ promoText: suggestion }, label)
                                 if (selectedElement === 'heroBadge')
-                                  onUpdateBranchDirect({ heroBadge: suggestion }, true)
+                                  onUpdateDraftFields({ heroBadge: suggestion }, label)
                                 if (selectedElement === 'heroTitle')
-                                  onUpdateBranchDirect({ heroTitle: suggestion }, true)
+                                  onUpdateDraftFields({ heroTitle: suggestion }, label)
                                 if (selectedElement === 'heroSubtitle')
-                                  onUpdateBranchDirect({ heroSubtitle: suggestion }, true)
+                                  onUpdateDraftFields({ heroSubtitle: suggestion }, label)
                                 if (selectedElement === 'ctaButton')
-                                  onUpdateBranchDirect({ buttonText: suggestion }, true)
+                                  onUpdateDraftFields({ buttonText: suggestion }, label)
                                 if (selectedElement === 'catalogSection')
-                                  onUpdateBranchDirect({ catalogTitle: suggestion }, true)
-                                setDirectDraft(suggestion)
+                                  onUpdateDraftFields({ catalogTitle: suggestion }, label)
                                 onShowToast('✨ Sugerencia aplicada')
                               }}
                               className="w-full text-left px-3 py-2 rounded-xl bg-white border border-violet-300 hover:border-violet-600 hover:bg-violet-50 text-xs font-semibold text-slate-900 transition flex items-center justify-between gap-2 cursor-pointer"
@@ -1885,7 +2051,6 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                   </div>
                 )}
 
-                {/* Specific Controls for Hero Section */}
                 {selectedElement === 'heroSection' && (
                   <div className="space-y-3">
                     <div className="grid grid-cols-2 gap-2">
@@ -1894,7 +2059,9 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                         <input
                           type="color"
                           value={d.heroBg.startsWith('#') ? d.heroBg : '#f5f3ff'}
-                          onChange={(e) => onUpdateDesignDirect({ heroBg: e.target.value }, true)}
+                          onChange={(e) =>
+                            onUpdateDesignDirect({ heroBg: e.target.value }, 'Color portada')
+                          }
                           className="w-7 h-7 rounded cursor-pointer border-0"
                         />
                       </label>
@@ -1903,7 +2070,9 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                           ref={heroPhotoInputRef}
                           type="file"
                           accept="image/*"
-                          onChange={(e) => handleSingleImageUpload(e, 'heroImageDataUrl')}
+                          onChange={(e) =>
+                            handleSingleImageUpload(e, 'heroImageDataUrl', 'Foto de portada')
+                          }
                           className="hidden"
                         />
                         <button
@@ -1911,7 +2080,10 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                           onClick={() => heroPhotoInputRef.current?.click()}
                           className="w-full h-full px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-xs font-bold text-slate-800 cursor-pointer"
                         >
-                          📸 {activeBranchState.heroImageDataUrl ? 'Cambiar foto portada' : 'Subir foto portada'}
+                          📸{' '}
+                          {activeSite.heroImageDataUrl
+                            ? 'Cambiar foto portada'
+                            : 'Subir foto portada'}
                         </button>
                       </div>
                     </div>
@@ -1922,7 +2094,8 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                       onClick={() =>
                         handleMoldElementOrPage(
                           'heroSection',
-                          'Renueva los colores, distribución y textos de la portada para que sorprenda'
+                          'Renueva los colores, distribución y textos de la portada para que sorprenda',
+                          'Portada renovada'
                         )
                       }
                       className="w-full py-2 px-3 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
@@ -1932,30 +2105,38 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                   </div>
                 )}
 
-                {/* Specific Controls for Highlights */}
                 {selectedElement === 'highlightsSection' && (
                   <div className="space-y-2.5">
-                    {activeBranchState.highlights.map((hl, idx) => (
-                      <div key={hl.id} className="p-2.5 rounded-xl bg-white border border-slate-200 space-y-1.5">
+                    {activeSite.highlights.map((hl, idx) => (
+                      <div
+                        key={hl.id}
+                        className="p-2.5 rounded-xl bg-white border border-slate-200 space-y-1.5"
+                      >
                         <div className="flex gap-2">
                           <input
                             type="text"
                             value={hl.emoji}
                             onChange={(e) => {
-                              const copy = [...activeBranchState.highlights]
+                              const copy = [...activeSite.highlights]
                               copy[idx] = { ...copy[idx], emoji: e.target.value }
-                              onUpdateBranchDirect({ highlights: copy }, false)
+                              onUpdateDraftFields({ highlights: copy })
                             }}
+                            onBlur={() =>
+                              onCommitDraft('Editado: Puntos fuertes', 'highlightsSection')
+                            }
                             className="w-12 px-2 py-1 text-center bg-slate-50 border border-slate-200 rounded-lg text-sm"
                           />
                           <input
                             type="text"
                             value={hl.title}
                             onChange={(e) => {
-                              const copy = [...activeBranchState.highlights]
+                              const copy = [...activeSite.highlights]
                               copy[idx] = { ...copy[idx], title: e.target.value }
-                              onUpdateBranchDirect({ highlights: copy }, false)
+                              onUpdateDraftFields({ highlights: copy })
                             }}
+                            onBlur={() =>
+                              onCommitDraft('Editado: Puntos fuertes', 'highlightsSection')
+                            }
                             className="flex-1 px-2.5 py-1 text-xs font-bold bg-slate-50 border border-slate-200 rounded-lg"
                           />
                         </div>
@@ -1963,10 +2144,13 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                           type="text"
                           value={hl.detail}
                           onChange={(e) => {
-                            const copy = [...activeBranchState.highlights]
+                            const copy = [...activeSite.highlights]
                             copy[idx] = { ...copy[idx], detail: e.target.value }
-                            onUpdateBranchDirect({ highlights: copy }, false)
+                            onUpdateDraftFields({ highlights: copy })
                           }}
+                          onBlur={() =>
+                            onCommitDraft('Editado: Puntos fuertes', 'highlightsSection')
+                          }
                           className="w-full px-2.5 py-1 text-xs bg-slate-50 border border-slate-200 rounded-lg"
                         />
                       </div>
@@ -1977,7 +2161,8 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                       onClick={() =>
                         handleMoldElementOrPage(
                           'highlightsSection',
-                          'Genera 3 beneficios de confianza concretos para este negocio'
+                          'Genera 3 beneficios de confianza concretos para este negocio',
+                          'Puntos fuertes'
                         )
                       }
                       className="w-full py-2 px-3 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
@@ -1987,19 +2172,20 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                   </div>
                 )}
 
-                {/* Specific Controls for Story */}
                 {selectedElement === 'storySection' && (
                   <div className="space-y-2.5">
                     <input
                       type="text"
-                      value={activeBranchState.storyTitle}
-                      onChange={(e) => onUpdateBranchDirect({ storyTitle: e.target.value }, false)}
+                      value={activeSite.storyTitle}
+                      onChange={(e) => onUpdateDraftFields({ storyTitle: e.target.value })}
+                      onBlur={() => onCommitDraft('Editado: Historia', 'storySection')}
                       className="w-full px-3 py-2 text-xs font-bold bg-white border border-blue-200 rounded-xl"
                     />
                     <textarea
                       rows={3}
-                      value={activeBranchState.storyText}
-                      onChange={(e) => onUpdateBranchDirect({ storyText: e.target.value }, false)}
+                      value={activeSite.storyText}
+                      onChange={(e) => onUpdateDraftFields({ storyText: e.target.value })}
+                      onBlur={() => onCommitDraft('Editado: Historia', 'storySection')}
                       className="w-full px-3 py-2 text-xs bg-white border border-blue-200 rounded-xl resize-none"
                     />
                     <div className="flex flex-wrap gap-2">
@@ -2007,7 +2193,9 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                         ref={storyPhotoInputRef}
                         type="file"
                         accept="image/*"
-                        onChange={(e) => handleSingleImageUpload(e, 'storyImageDataUrl')}
+                        onChange={(e) =>
+                          handleSingleImageUpload(e, 'storyImageDataUrl', 'Foto de historia')
+                        }
                         className="hidden"
                       />
                       <button
@@ -2023,7 +2211,8 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                         onClick={() =>
                           handleMoldElementOrPage(
                             'storySection',
-                            'Redacta una historia cercana y que inspire confianza sobre el dueño y su trabajo'
+                            'Redacta una historia cercana y que inspire confianza sobre el dueño y su trabajo',
+                            'Historia IA'
                           )
                         }
                         className="flex-1 py-1.5 px-3 rounded-xl bg-violet-600 text-white text-xs font-bold cursor-pointer"
@@ -2034,7 +2223,6 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                   </div>
                 )}
 
-                {/* Specific Controls for Contact Section */}
                 {selectedElement === 'contactSection' && (
                   <div className="space-y-3">
                     <div>
@@ -2043,10 +2231,11 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                       </label>
                       <input
                         type="text"
-                        value={activeBranchState.addressOrHours}
+                        value={activeSite.addressOrHours}
                         onChange={(e) =>
-                          onUpdateBranchDirect({ addressOrHours: e.target.value }, false)
+                          onUpdateDraftFields({ addressOrHours: e.target.value })
                         }
+                        onBlur={() => onCommitDraft('Editado: Contacto', 'contactSection')}
                         placeholder="Ej: Lun–Sáb 9am–8pm · Av. Perú 340"
                         className="w-full px-3 py-2 text-xs bg-white border border-blue-200 rounded-xl"
                       />
@@ -2057,16 +2246,16 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                       </label>
                       <div className="flex flex-wrap gap-1.5">
                         {DEFAULT_PAYMENT_OPTIONS.map((pm) => {
-                          const active = activeBranchState.paymentMethods.includes(pm)
+                          const active = activeSite.paymentMethods.includes(pm)
                           return (
                             <button
                               key={pm}
                               type="button"
                               onClick={() => {
                                 const next = active
-                                  ? activeBranchState.paymentMethods.filter((x) => x !== pm)
-                                  : [...activeBranchState.paymentMethods, pm]
-                                onUpdateBranchDirect({ paymentMethods: next }, true)
+                                  ? activeSite.paymentMethods.filter((x) => x !== pm)
+                                  : [...activeSite.paymentMethods, pm]
+                                onUpdateDraftFields({ paymentMethods: next }, 'Medios de pago')
                               }}
                               className={`px-3 py-1 rounded-full text-xs font-bold border cursor-pointer ${
                                 active
@@ -2083,34 +2272,41 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                   </div>
                 )}
 
-                {/* Promo Banner color */}
                 {selectedElement === 'promoBanner' && (
                   <label className="p-2 rounded-xl bg-white border border-slate-200 flex items-center justify-between cursor-pointer">
                     <span className="text-xs font-bold text-slate-700">Color de la franja</span>
                     <input
                       type="color"
-                      value={activeBranchState.promoBgColor}
+                      value={activeSite.promoBgColor}
                       onChange={(e) =>
-                        onUpdateBranchDirect({ promoBgColor: e.target.value }, true)
+                        onUpdateDraftFields(
+                          { promoBgColor: e.target.value },
+                          'Color franja promo'
+                        )
                       }
                       className="w-7 h-7 rounded cursor-pointer border-0"
                     />
                   </label>
                 )}
 
-                {/* Testimonials */}
                 {selectedElement === 'testimonialsSection' && (
                   <div className="space-y-2">
-                    {activeBranchState.testimonials.map((t, idx) => (
-                      <div key={t.id} className="p-2.5 rounded-xl bg-white border border-slate-200 space-y-1.5">
+                    {activeSite.testimonials.map((t, idx) => (
+                      <div
+                        key={t.id}
+                        className="p-2.5 rounded-xl bg-white border border-slate-200 space-y-1.5"
+                      >
                         <input
                           type="text"
                           value={t.author}
                           onChange={(e) => {
-                            const copy = [...activeBranchState.testimonials]
+                            const copy = [...activeSite.testimonials]
                             copy[idx] = { ...copy[idx], author: e.target.value }
-                            onUpdateBranchDirect({ testimonials: copy }, false)
+                            onUpdateDraftFields({ testimonials: copy })
                           }}
+                          onBlur={() =>
+                            onCommitDraft('Editado: Opiniones', 'testimonialsSection')
+                          }
                           placeholder="Nombre del cliente"
                           className="w-full px-2.5 py-1 text-xs font-bold bg-slate-50 border border-slate-200 rounded-lg"
                         />
@@ -2118,10 +2314,13 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                           rows={2}
                           value={t.quote}
                           onChange={(e) => {
-                            const copy = [...activeBranchState.testimonials]
+                            const copy = [...activeSite.testimonials]
                             copy[idx] = { ...copy[idx], quote: e.target.value }
-                            onUpdateBranchDirect({ testimonials: copy }, false)
+                            onUpdateDraftFields({ testimonials: copy })
                           }}
+                          onBlur={() =>
+                            onCommitDraft('Editado: Opiniones', 'testimonialsSection')
+                          }
                           className="w-full px-2.5 py-1 text-xs bg-slate-50 border border-slate-200 rounded-lg resize-none"
                         />
                       </div>
@@ -2130,199 +2329,21 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                 )}
               </div>
             )}
+
+            {renderDockedQuickChat()}
           </div>
         )}
 
         {/* ============================================================
-            STAGE 4: COMPARAR VERSIONES EN EL ÁRBOL
+            TAB 4: PUBLICAR Y COMPARTIR
            ============================================================ */}
-        {currentStep === 4 && (
-          <div className="space-y-4 animate-fadeIn">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
-                  Compara dos versiones de tu web
-                </h1>
-                <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                  La IA puede moldear una Rama Alternativa totalmente distinta manteniendo tus {items.length} {activeBranchState.itemPlural}.
-                </p>
-              </div>
-              {hasAlternativeBranch && (
-                <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => onSetCompareLayout('split')}
-                    className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
-                      compareLayout === 'split'
-                        ? 'bg-white text-slate-900 shadow-2xs'
-                        : 'text-slate-500'
-                    }`}
-                  >
-                    Lado a Lado
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onSetCompareLayout('single')}
-                    className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
-                      compareLayout === 'single'
-                        ? 'bg-white text-slate-900 shadow-2xs'
-                        : 'text-slate-500'
-                    }`}
-                  >
-                    Grande
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {!hasAlternativeBranch || !alternativeBranch ? (
-              <div className="p-5 rounded-2xl border-2 border-dashed border-orange-300 bg-orange-50/60 space-y-3.5">
-                <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-orange-500 text-white flex items-center justify-center shrink-0">
-                    <GitBranch className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-extrabold text-orange-950">
-                      ¿Qué enfoque alternativo quieres que moldee la IA?
-                    </h3>
-                    <p className="text-xs text-orange-900 mt-0.5 leading-relaxed">
-                      Tu Rama Principal quedará intacta. Elige una dirección para crear una Rama Alternativa:
-                    </p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {[
-                    {
-                      dir: 'Elegante, sobria y con mucha confianza visual',
-                      title: '✨ Elegante y boutique',
-                      sub: 'Tipografía clásica y aire limpio'
-                    },
-                    {
-                      dir: 'Oscura o de alto contraste, muy llamativa y enfocada en ofertas',
-                      title: '🔥 Impacto y ofertas',
-                      sub: 'Colores intensos y directa'
-                    },
-                    {
-                      dir: 'Cálida, artesanal, tonos tierra o pastel suaves y trato familiar',
-                      title: '🤝 Cálida y cercana',
-                      sub: 'Acogedora y tradicional'
-                    }
-                  ].map((opt) => (
-                    <button
-                      key={opt.title}
-                      type="button"
-                      disabled={Boolean(aiBusyLabel)}
-                      onClick={() => handleCreateAlternativeWithAI(opt.dir)}
-                      className="p-3 rounded-xl bg-white hover:bg-orange-100/70 border border-orange-300 text-left transition cursor-pointer"
-                    >
-                      <div className="text-xs font-extrabold text-slate-900">{opt.title}</div>
-                      <div className="text-[11px] text-slate-600 mt-0.5">{opt.sub}</div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-3.5">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => onSwitchBranch('principal')}
-                    className={`p-4 rounded-2xl border-2 text-left transition flex flex-col justify-between cursor-pointer ${
-                      activeBranch === 'principal'
-                        ? 'border-violet-600 bg-violet-50/60 ring-2 ring-violet-200 shadow-xs'
-                        : 'border-slate-200 bg-white hover:border-slate-300'
-                    }`}
-                  >
-                    <div className="space-y-1">
-                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-violet-700">
-                        Rama Principal
-                      </span>
-                      <p className="text-xs font-bold text-slate-900 line-clamp-2">
-                        &ldquo;{principalBranch.heroTitle}&rdquo;
-                      </p>
-                    </div>
-                    <div className="mt-3 pt-2 border-t border-slate-200 text-xs font-bold">
-                      <span className={activeBranch === 'principal' ? 'text-violet-700' : 'text-slate-500'}>
-                        {activeBranch === 'principal' ? '✓ Activa' : 'Elegir esta'}
-                      </span>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onSwitchBranch('alternativa')}
-                    className={`p-4 rounded-2xl border-2 border-dashed text-left transition flex flex-col justify-between cursor-pointer ${
-                      activeBranch === 'alternativa'
-                        ? 'border-orange-600 bg-orange-50/80 ring-2 ring-orange-200 shadow-xs'
-                        : 'border-orange-300 bg-white hover:border-orange-400'
-                    }`}
-                  >
-                    <div className="space-y-1">
-                      <span className="inline-flex items-center gap-1 text-[11px] font-extrabold uppercase tracking-wider text-orange-700">
-                        <GitBranch className="w-3 h-3" /> Rama Alternativa
-                      </span>
-                      <p className="text-xs font-bold text-orange-950 line-clamp-2">
-                        &ldquo;{alternativeBranch.heroTitle}&rdquo;
-                      </p>
-                    </div>
-                    <div className="mt-3 pt-2 border-t border-orange-200 text-xs font-bold">
-                      <span className={activeBranch === 'alternativa' ? 'text-orange-800' : 'text-slate-500'}>
-                        {activeBranch === 'alternativa' ? '✓ Activa' : 'Elegir esta'}
-                      </span>
-                    </div>
-                  </button>
-                </div>
-
-                {branchAIReason && (
-                  <div className="p-3 rounded-xl border border-emerald-200 bg-emerald-50/75 text-xs text-emerald-950">
-                    <strong>Propuesta de la IA:</strong> {branchAIReason}
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  disabled={Boolean(aiBusyLabel)}
-                  onClick={handleCompareBranchesWithAI}
-                  className="w-full py-2.5 px-4 rounded-xl bg-violet-50 hover:bg-violet-100 border border-violet-200 text-violet-900 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Sparkles className="w-4 h-4 text-violet-600" />
-                  Preguntar a la IA cuál versión conviene más
-                </button>
-
-                {compareVerdict && (
-                  <div className="p-3.5 rounded-xl border border-violet-300 bg-violet-50/80 space-y-1 animate-fadeIn">
-                    <div className="text-xs font-extrabold text-violet-950">
-                      ✨ {compareVerdict.headline}
-                    </div>
-                    <p className="text-xs text-violet-900">{compareVerdict.reason}</p>
-                  </div>
-                )}
-
-                {activeBranch === 'alternativa' && (
-                  <button
-                    type="button"
-                    onClick={onPromoteAlternativeToPrincipal}
-                    className="w-full py-2.5 px-4 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-extrabold shadow-xs transition cursor-pointer"
-                  >
-                    ✓ Me gusta más esta: convertir en Rama Principal
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ============================================================
-            STAGE 5: REVISIÓN INTELIGENTE Y PUBLICACIÓN
-           ============================================================ */}
-        {currentStep === 5 && (
+        {!project.compareMode && project.activeTab === 'publish' && (
           <div className="space-y-4 animate-fadeIn">
             <div>
-              <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
+              <h1 className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight">
                 Revisión final y publicación
               </h1>
-              <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 mt-0.5">
                 Comprueba que tu enlace y datos estén listos para tus clientes.
               </p>
             </div>
@@ -2371,10 +2392,10 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                         <span className="text-[11px] opacity-85">{check.detail}</span>
                       </div>
                     </div>
-                    {!check.ok && check.fixStep && (
+                    {!check.ok && check.fixTab && (
                       <button
                         type="button"
-                        onClick={() => onGoToStep(check.fixStep!)}
+                        onClick={() => onSwitchTab(check.fixTab!)}
                         className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-xs font-bold text-amber-900 hover:bg-amber-100 shrink-0 cursor-pointer"
                       >
                         Completar
@@ -2393,7 +2414,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                 </span>
                 <input
                   type="text"
-                  value={customSlug}
+                  value={project.customSlug}
                   onChange={(e) =>
                     onSetCustomSlug(
                       e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '')
@@ -2409,7 +2430,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                   type="button"
                   onClick={() => onSetDomainExtension('.mak-it.app')}
                   className={`p-3 rounded-xl border-2 text-left transition cursor-pointer ${
-                    domainExtension === '.mak-it.app'
+                    project.domainExtension === '.mak-it.app'
                       ? 'border-violet-600 bg-violet-50/50'
                       : 'border-slate-200 bg-white hover:border-slate-300'
                   }`}
@@ -2426,7 +2447,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                   type="button"
                   onClick={() => onSetDomainExtension('.pe')}
                   className={`p-3 rounded-xl border-2 text-left transition cursor-pointer ${
-                    domainExtension === '.pe'
+                    project.domainExtension === '.pe'
                       ? 'border-violet-600 bg-violet-50/50'
                       : 'border-slate-200 bg-white hover:border-slate-300'
                   }`}
@@ -2441,7 +2462,18 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
               </div>
             </div>
 
-            {isPublished && (
+            <button
+              type="button"
+              onClick={onPublishWeb}
+              className="w-full py-3 px-6 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-md transition flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Sparkles className="w-4 h-4" />
+              {project.isPublished
+                ? `Actualizar versión publicada (${activeBranch.name} · v${currentVersionNode.seq})`
+                : '🚀 Publicar esta versión'}
+            </button>
+
+            {project.isPublished && (
               <div className="p-4 rounded-2xl border-2 border-emerald-400 bg-emerald-50/90 space-y-3 animate-fadeIn">
                 <div>
                   <h3 className="text-sm font-extrabold text-emerald-950">
@@ -2491,7 +2523,9 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
 
                   {aiLaunchMessage && (
                     <div className="p-3 rounded-xl bg-white border border-emerald-200 space-y-2 animate-fadeIn">
-                      <p className="text-xs text-slate-700 whitespace-pre-line">{aiLaunchMessage}</p>
+                      <p className="text-xs text-slate-700 whitespace-pre-line">
+                        {aiLaunchMessage}
+                      </p>
                       <button
                         type="button"
                         onClick={async () => {
@@ -2508,51 +2542,6 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
               </div>
             )}
           </div>
-        )}
-      </div>
-
-      {/* BOTTOM NAVIGATION BAR */}
-      <div className="pt-5 mt-5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-        {currentStep === 1 ? (
-          <span className="text-xs text-slate-400 font-medium flex items-center gap-1">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-            Sin listas prearmadas · Tú decides todo
-          </span>
-        ) : (
-          <button
-            type="button"
-            onClick={() => onGoToStep((currentStep - 1) as StepNumber)}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 font-bold text-xs transition cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Anterior
-          </button>
-        )}
-
-        {currentStep < 5 ? (
-          <button
-            type="button"
-            onClick={() => onGoToStep((currentStep + 1) as StepNumber)}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 font-extrabold text-xs shadow-xs transition cursor-pointer"
-          >
-            {currentStep === 1
-              ? 'Ir a Tus Productos'
-              : currentStep === 2
-              ? 'Ir a Diseño Libre'
-              : currentStep === 3
-              ? 'Comparar o revisar'
-              : 'Ir a Publicar'}
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={onPublishWeb}
-            className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-md transition cursor-pointer"
-          >
-            <Sparkles className="w-4 h-4" />
-            {isPublished ? 'Actualizar mi web' : '🚀 Publicar mi web'}
-          </button>
         )}
       </div>
     </div>
