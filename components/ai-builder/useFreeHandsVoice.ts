@@ -54,6 +54,36 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   return win.SpeechRecognition || win.webkitSpeechRecognition || null
 }
 
+function cleanTextForSpeech(raw: string): string {
+  return raw
+    .replace(/https?:\/\/\S+/gi, 'el enlace')
+    .replace(/[*_`#•·→←↺✓]/g, ' ')
+    .replace(/\bv(\d+)\b/gi, 'versión $1')
+    .replace(/S\/\.\s*/gi, 'soles ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function pickBestSpanishVoice(): SpeechSynthesisVoice | null {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null
+  const voices = window.speechSynthesis.getVoices() || []
+  const spanish = voices.filter((v) => v.lang.toLowerCase().startsWith('es'))
+  if (spanish.length === 0) return null
+
+  const scoreVoice = (v: SpeechSynthesisVoice): number => {
+    const name = v.name.toLowerCase()
+    const lang = v.lang.toLowerCase()
+    let score = 0
+    if (/natural|online|neural|google/.test(name)) score += 30
+    if (/dalia|paloma|camila|sabina|salome|paulina|elena|helena/.test(name)) score += 15
+    if (lang.includes('es-pe') || lang.includes('es-419') || lang.includes('es-mx')) score += 10
+    if (lang.includes('es-es')) score += 5
+    return score
+  }
+
+  return [...spanish].sort((a, b) => scoreVoice(b) - scoreVoice(a))[0] || null
+}
+
 interface UseFreeHandsVoiceOptions {
   isBusy: boolean
   silenceTimeoutMs?: number
@@ -71,14 +101,17 @@ export function useFreeHandsVoice({
   const [liveTranscript, setLiveTranscript] = useState('')
   const [silenceCountdownSec, setSilenceCountdownSec] = useState<number | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [speakFeedback, setSpeakFeedback] = useState(false)
+  // AI spoken replies default ON so merchants hear answers without reading small text
+  const [speakFeedback, setSpeakFeedback] = useState(true)
 
   const recognitionRef = useRef<SpeechRecognitionInstanceLike | null>(null)
   const isActiveRef = useRef(false)
   const isBusyRef = useRef(isBusy)
   const isSpeakingRef = useRef(false)
+  const speakFeedbackRef = useRef(true)
   const onCommandRef = useRef(onFinalTranscript)
   const restartTimerRef = useRef<number | null>(null)
+  const ttsSafetyTimerRef = useRef<number | null>(null)
 
   // Multi-clause speech buffer so natural human pauses (<7s) don't fragment commands
   const pendingFinalChunksRef = useRef<string[]>([])
@@ -94,6 +127,19 @@ export function useFreeHandsVoice({
   useEffect(() => {
     isActiveRef.current = isActive
   }, [isActive])
+
+  useEffect(() => {
+    speakFeedbackRef.current = speakFeedback
+    if (!speakFeedback && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel()
+    }
+  }, [speakFeedback])
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
+    // Warm up voice list asynchronously on Chromium/Edge
+    window.speechSynthesis.getVoices()
+  }, [])
 
   useEffect(() => {
     isBusyRef.current = isBusy
@@ -307,25 +353,113 @@ export function useFreeHandsVoice({
     }
   }, [resetBufferedSpeech, scheduleSilenceFlush, stopRecognitionInstance])
 
+  const clearTtsSafetyTimer = useCallback(() => {
+    if (ttsSafetyTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(ttsSafetyTimerRef.current)
+      ttsSafetyTimerRef.current = null
+    }
+  }, [])
+
+  const stopSpeaking = useCallback(() => {
+    clearTtsSafetyTimer()
+    isSpeakingRef.current = false
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel()
+    }
+    if (isActiveRef.current) {
+      setStatus(isBusyRef.current ? 'processing' : 'listening')
+    } else {
+      setStatus('idle')
+    }
+  }, [clearTtsSafetyTimer])
+
+  const speakShortConfirmation = useCallback(
+    (rawText: string, options?: { force?: boolean }) => {
+      if (
+        typeof window === 'undefined' ||
+        !('speechSynthesis' in window) ||
+        (!options?.force && !speakFeedbackRef.current)
+      ) {
+        return
+      }
+      const clean = cleanTextForSpeech(rawText)
+      if (!clean) return
+
+      clearTtsSafetyTimer()
+      window.speechSynthesis.cancel()
+      isSpeakingRef.current = true
+      setStatus('speaking')
+      stopRecognitionInstance()
+
+      const finishSpeech = () => {
+        if (!isSpeakingRef.current) return
+        clearTtsSafetyTimer()
+        isSpeakingRef.current = false
+        if (isActiveRef.current) {
+          setStatus(isBusyRef.current ? 'processing' : 'listening')
+          startRecognitionLoop()
+        } else {
+          setStatus('idle')
+        }
+      }
+
+      const utterance = new SpeechSynthesisUtterance(clean)
+      const bestVoice = pickBestSpanishVoice()
+      if (bestVoice) {
+        utterance.voice = bestVoice
+        utterance.lang = bestVoice.lang
+      } else {
+        utterance.lang = 'es-PE'
+      }
+      utterance.rate = 1.03
+      utterance.pitch = 1.0
+      utterance.onend = finishSpeech
+      utterance.onerror = finishSpeech
+
+      // Safety watchdog in case Chromium speechSynthesis skips firing onend
+      ttsSafetyTimerRef.current = window.setTimeout(
+        finishSpeech,
+        Math.min(28_000, Math.max(4500, clean.length * 105))
+      )
+
+      try {
+        if (typeof window.speechSynthesis.resume === 'function') {
+          window.speechSynthesis.resume()
+        }
+        window.speechSynthesis.speak(utterance)
+      } catch {
+        finishSpeech()
+      }
+    },
+    [clearTtsSafetyTimer, startRecognitionLoop, stopRecognitionInstance]
+  )
+
   const startFreeHands = useCallback(() => {
     setErrorMessage(null)
     resetBufferedSpeech()
     isActiveRef.current = true
     setIsActive(true)
-    setStatus('listening')
-    startRecognitionLoop()
-  }, [resetBufferedSpeech, startRecognitionLoop])
+    if (speakFeedbackRef.current && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      // Speaking on direct click unlocks browser audio autoplay and lets user hear AI immediately
+      speakShortConfirmation('Modo manos libres activado. Te escucho.', { force: true })
+    } else {
+      setStatus('listening')
+      startRecognitionLoop()
+    }
+  }, [resetBufferedSpeech, speakShortConfirmation, startRecognitionLoop])
 
   const stopFreeHands = useCallback(() => {
     isActiveRef.current = false
     setIsActive(false)
+    clearTtsSafetyTimer()
+    isSpeakingRef.current = false
     setStatus('idle')
     resetBufferedSpeech()
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel()
     }
     stopRecognitionInstance()
-  }, [resetBufferedSpeech, stopRecognitionInstance])
+  }, [clearTtsSafetyTimer, resetBufferedSpeech, stopRecognitionInstance])
 
   const toggleFreeHands = useCallback(() => {
     if (isActiveRef.current) {
@@ -335,52 +469,17 @@ export function useFreeHandsVoice({
     }
   }, [startFreeHands, stopFreeHands])
 
-  const speakShortConfirmation = useCallback(
-    (text: string) => {
-      if (!speakFeedback || typeof window === 'undefined' || !('speechSynthesis' in window)) {
-        return
-      }
-      const clean = text.trim()
-      if (!clean) return
-
-      window.speechSynthesis.cancel()
-      isSpeakingRef.current = true
-      setStatus('speaking')
-      stopRecognitionInstance()
-
-      const utterance = new SpeechSynthesisUtterance(clean)
-      utterance.lang = 'es-PE'
-      utterance.rate = 1.05
-      utterance.onend = () => {
-        isSpeakingRef.current = false
-        if (isActiveRef.current) {
-          setStatus(isBusyRef.current ? 'processing' : 'listening')
-          startRecognitionLoop()
-        } else {
-          setStatus('idle')
-        }
-      }
-      utterance.onerror = () => {
-        isSpeakingRef.current = false
-        if (isActiveRef.current) {
-          startRecognitionLoop()
-        }
-      }
-      window.speechSynthesis.speak(utterance)
-    },
-    [speakFeedback, startRecognitionLoop, stopRecognitionInstance]
-  )
-
   useEffect(() => {
     return () => {
       isActiveRef.current = false
+      clearTtsSafetyTimer()
       resetBufferedSpeech()
       stopRecognitionInstance()
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel()
       }
     }
-  }, [resetBufferedSpeech, stopRecognitionInstance])
+  }, [clearTtsSafetyTimer, resetBufferedSpeech, stopRecognitionInstance])
 
   return {
     isSupported,
@@ -396,6 +495,7 @@ export function useFreeHandsVoice({
     toggleFreeHands,
     flushNow: flushBufferedTranscript,
     clearBuffer: resetBufferedSpeech,
+    stopSpeaking,
     speakShortConfirmation
   }
 }

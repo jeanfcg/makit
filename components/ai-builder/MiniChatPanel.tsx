@@ -44,6 +44,8 @@ export interface FreeHandsControls {
   onToggleSpeakFeedback: () => void
   onFlushNow: () => void
   onClearBuffer: () => void
+  onSpeakText: (text: string, opts?: { force?: boolean }) => void
+  onStopSpeaking: () => void
 }
 
 interface MiniChatPanelProps {
@@ -302,40 +304,74 @@ export const MiniChatPanel: React.FC<MiniChatPanelProps> = ({
               </span>
               <div className="min-w-0">
                 <span className="block text-xs font-semibold leading-tight">
-                  {freeHands.isActive ? 'Manos Libres activo' : 'Modo Manos Libres'}
+                  {freeHands.status === 'speaking'
+                    ? 'Hablando contigo...'
+                    : freeHands.isActive
+                    ? 'Manos Libres activo'
+                    : 'Voz y Manos Libres'}
                 </span>
                 <span
                   className={`block text-[10px] truncate ${
                     freeHands.isActive ? 'text-stone-300' : 'text-stone-500'
                   }`}
                 >
-                  {freeHands.isActive
+                  {freeHands.status === 'speaking'
+                    ? 'Explicando los cambios en voz alta'
+                    : freeHands.isActive
                     ? freeHands.status === 'processing'
                       ? 'Interpretando tu pedido...'
-                      : freeHands.status === 'speaking'
-                      ? 'Respondiendo en voz alta...'
                       : 'Habla natural para editar o navegar versiones'
+                    : freeHands.speakFeedback
+                    ? 'Asistente con voz activa · Activa el micrófono si prefieres dictar'
                     : 'Dicta cambios mirando tu web sin tocar el teclado'}
                 </span>
               </div>
             </button>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              {freeHands.isActive && (
+              {freeHands.status === 'speaking' ? (
+                <button
+                  type="button"
+                  onClick={freeHands.onStopSpeaking}
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                    freeHands.isActive
+                      ? 'bg-emerald-500/25 hover:bg-emerald-500/35 text-emerald-200 border border-emerald-400/40'
+                      : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'
+                  }`}
+                  title="Detener lectura actual"
+                >
+                  <Volume2 className="w-3 h-3 animate-pulse" />
+                  <span>Detener voz</span>
+                </button>
+              ) : (
                 <button
                   type="button"
                   onClick={freeHands.onToggleSpeakFeedback}
-                  className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium border transition cursor-pointer ${
+                    freeHands.isActive
+                      ? freeHands.speakFeedback
+                        ? 'bg-white/10 border-white/15 text-emerald-300 hover:bg-white/20'
+                        : 'bg-white/5 border-white/10 text-stone-300 hover:bg-white/15'
+                      : freeHands.speakFeedback
+                      ? 'bg-white border-stone-300 text-stone-800 hover:bg-stone-100'
+                      : 'bg-white border-stone-200 text-stone-400 hover:text-stone-700'
+                  }`}
                   title={
                     freeHands.speakFeedback
-                      ? 'Silenciar respuestas habladas'
-                      : 'Escuchar confirmaciones en voz alta'
+                      ? 'La asistente lee sus respuestas en voz alta (clic para silenciar)'
+                      : 'Respuestas en silencio (clic para que la asistente hable)'
                   }
                 >
                   {freeHands.speakFeedback ? (
-                    <Volume2 className="w-3.5 h-3.5 text-emerald-300" />
+                    <>
+                      <Volume2 className="w-3 h-3 text-emerald-500" />
+                      <span>Voz</span>
+                    </>
                   ) : (
-                    <VolumeX className="w-3.5 h-3.5 text-stone-300" />
+                    <>
+                      <VolumeX className="w-3 h-3" />
+                      <span>Mudo</span>
+                    </>
                   )}
                 </button>
               )}
@@ -350,7 +386,7 @@ export const MiniChatPanel: React.FC<MiniChatPanelProps> = ({
                     : 'bg-stone-900 hover:bg-stone-800 text-white'
                 }`}
               >
-                {freeHands.isActive ? 'Pausar' : 'Activar voz'}
+                {freeHands.isActive ? 'Pausar mic' : 'Hablar'}
               </button>
             </div>
           </div>
@@ -492,15 +528,35 @@ export const MiniChatPanel: React.FC<MiniChatPanelProps> = ({
                         </div>
                       )}
 
-                      {/* Bidirectional grounding link to the timeline point */}
-                      {!isUser && msg.versionSeq && msg.versionId && (
-                        <button
-                          type="button"
-                          onClick={() => onSelectVersion(msg.versionId!)}
-                          className="mt-2 inline-flex items-center gap-1 text-[10px] font-semibold text-stone-500 hover:text-stone-900 transition cursor-pointer"
-                        >
-                          Guardado en v{msg.versionSeq} · ver en la línea del tiempo
-                        </button>
+                      {/* Bidirectional timeline link + Listen aloud replay */}
+                      {!isUser && (
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                          {msg.versionSeq && msg.versionId ? (
+                            <button
+                              type="button"
+                              onClick={() => onSelectVersion(msg.versionId!)}
+                              className="inline-flex items-center gap-1 text-[10px] font-semibold text-stone-500 hover:text-stone-900 transition cursor-pointer"
+                            >
+                              Guardado en v{msg.versionSeq} · ver en la línea del tiempo
+                            </button>
+                          ) : (
+                            <span />
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              freeHands.onSpeakText(
+                                msg.learningNote ? `${msg.text} ${msg.learningNote}` : msg.text,
+                                { force: true }
+                              )
+                            }
+                            className="inline-flex items-center gap-1 text-[10px] font-semibold text-stone-500 hover:text-stone-900 transition cursor-pointer"
+                            title="Escuchar esta respuesta en voz alta"
+                          >
+                            <Volume2 className="w-3 h-3" />
+                            Escuchar
+                          </button>
+                        </div>
                       )}
                     </div>
 
@@ -547,14 +603,29 @@ export const MiniChatPanel: React.FC<MiniChatPanelProps> = ({
                       Siguiente paso sugerido · {mentor.stageLabel}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setDismissedMentorStep(mentor.stepNumber)}
-                    className="p-0.5 rounded text-stone-400 hover:text-stone-700 cursor-pointer"
-                    title="Ocultar sugerencia de este paso"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        freeHands.onSpeakText(
+                          `${mentor.suggestionText} ${mentor.whyMatters}`,
+                          { force: true }
+                        )
+                      }
+                      className="p-0.5 rounded text-stone-500 hover:text-stone-900 cursor-pointer"
+                      title="Escuchar siguiente paso sugerido"
+                    >
+                      <Volume2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDismissedMentorStep(mentor.stepNumber)}
+                      className="p-0.5 rounded text-stone-400 hover:text-stone-700 cursor-pointer"
+                      title="Ocultar sugerencia de este paso"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
                 </div>
 
                 <p className="text-xs text-stone-700 leading-relaxed">

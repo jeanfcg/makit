@@ -504,7 +504,7 @@ export const AIBuilderApp: React.FC = () => {
     })
   }, [])
 
-  const speakReplyRef = useRef<(text: string) => void>(() => {})
+  const speakReplyRef = useRef<(text: string, opts?: { force?: boolean }) => void>(() => {})
 
   const executeTimelineVoiceAction = useCallback(
     (action: TimelineVoiceAction): string | null => {
@@ -666,9 +666,11 @@ export const AIBuilderApp: React.FC = () => {
           })
         }
 
-        if (options?.viaVoice) {
-          speakReplyRef.current(res.reply)
-        }
+        // Speak assistant reply aloud whenever AI voice responses are enabled (works for voice & tap interactions)
+        const spokenSummary = res.learningNote
+          ? `${res.reply} ${res.learningNote}`
+          : res.reply
+        speakReplyRef.current(spokenSummary)
         return true
       } catch (err) {
         if (err instanceof GeminiNotConfiguredError) {
@@ -1155,7 +1157,9 @@ export const AIBuilderApp: React.FC = () => {
                 onToggleSpeakFeedback: () =>
                   freeHands.setSpeakFeedback((v) => !v),
                 onFlushNow: freeHands.flushNow,
-                onClearBuffer: freeHands.clearBuffer
+                onClearBuffer: freeHands.clearBuffer,
+                onSpeakText: freeHands.speakShortConfirmation,
+                onStopSpeaking: freeHands.stopSpeaking
               }}
               onSetAIError={setAiError}
               onSetAIBusyLabel={setAiBusyLabel}
