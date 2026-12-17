@@ -15,19 +15,24 @@ import {
 import { getContrastTextColor } from '@/components/ai-builder/utils'
 
 const GEMINI_KEY_STORAGE = 'makit_gemini_api_key'
+const GEMINI_BACKUP_KEYS_STORAGE = 'makit_gemini_backup_keys_v1'
 const GEMINI_MODEL_STORAGE = 'makit_gemini_model_v2'
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta'
 const REQUEST_TIMEOUT_MS = 25000
 
+// In-memory cooldown map keyed by `${keyTag}::${modelName}` so exhausted (key, model) pairs
+// are skipped immediately on subsequent requests without wasting latency.
+const modelCooldownUntil = new Map<string, number>()
+
 const PREFERRED_MODELS = [
-  'models/gemini-2.5-flash',
   'models/gemini-2.5-flash-lite',
-  'models/gemini-3-flash-preview',
-  'models/gemini-3.0-flash',
-  'models/gemini-3.5-flash',
-  'models/gemini-2.0-flash',
+  'models/gemini-2.5-flash',
   'models/gemini-2.0-flash-lite',
-  'models/gemini-flash-latest'
+  'models/gemini-2.0-flash',
+  'models/gemini-flash-lite-latest',
+  'models/gemini-flash-latest',
+  'models/gemini-3-flash',
+  'models/gemini-3-flash-preview'
 ]
 
 export class GeminiNotConfiguredError extends Error {
@@ -52,15 +57,62 @@ export function getGeminiApiKey(): string {
   }
 }
 
-export function hasGeminiApiKey(): boolean {
-  return getGeminiApiKey().length > 10
+export function getBackupGeminiKeys(): string[] {
+  if (typeof window === 'undefined') return []
+  try {
+    const raw = window.localStorage.getItem(GEMINI_BACKUP_KEYS_STORAGE)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return Array.from(
+      new Set(
+        parsed
+          .map((k) => (typeof k === 'string' ? k.trim() : ''))
+          .filter((k) => k.length > 10)
+      )
+    )
+  } catch {
+    return []
+  }
 }
 
-export function saveGeminiApiKey(key: string): void {
+export function saveBackupGeminiKeys(keys: string[]): void {
+  if (typeof window === 'undefined') return
+  try {
+    const cleaned = Array.from(
+      new Set(keys.map((k) => k.trim()).filter((k) => k.length > 10))
+    )
+    if (cleaned.length === 0) {
+      window.localStorage.removeItem(GEMINI_BACKUP_KEYS_STORAGE)
+    } else {
+      window.localStorage.setItem(GEMINI_BACKUP_KEYS_STORAGE, JSON.stringify(cleaned))
+    }
+    modelCooldownUntil.clear()
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getAllConfiguredGeminiKeys(): string[] {
+  const primary = getGeminiApiKey()
+  const backups = getBackupGeminiKeys()
+  return Array.from(
+    new Set([primary, ...backups].map((k) => k.trim()).filter((k) => k.length > 10))
+  )
+}
+
+export function hasGeminiApiKey(): boolean {
+  return getAllConfiguredGeminiKeys().length > 0
+}
+
+export function saveGeminiApiKey(key: string, options?: { keepCachedModel?: boolean }): void {
   if (typeof window === 'undefined') return
   const trimmed = key.trim()
   try {
-    window.localStorage.removeItem(GEMINI_MODEL_STORAGE)
+    if (!options?.keepCachedModel) {
+      window.localStorage.removeItem(GEMINI_MODEL_STORAGE)
+    }
+    modelCooldownUntil.clear()
     if (!trimmed) {
       window.localStorage.removeItem(GEMINI_KEY_STORAGE)
     } else {
@@ -69,6 +121,24 @@ export function saveGeminiApiKey(key: string): void {
   } catch {
     // ignore storage errors
   }
+}
+
+function getKeyTag(apiKey: string): string {
+  return apiKey.slice(-8)
+}
+
+function isModelOnCooldown(apiKey: string, modelName: string): boolean {
+  const until = modelCooldownUntil.get(`${getKeyTag(apiKey)}::${modelName}`)
+  if (!until) return false
+  if (Date.now() >= until) {
+    modelCooldownUntil.delete(`${getKeyTag(apiKey)}::${modelName}`)
+    return false
+  }
+  return true
+}
+
+function markModelCooldown(apiKey: string, modelName: string, durationMs: number): void {
+  modelCooldownUntil.set(`${getKeyTag(apiKey)}::${modelName}`, Date.now() + durationMs)
 }
 
 function getCachedModel(): string {
@@ -150,6 +220,9 @@ async function discoverCandidateModels(apiKey: string): Promise<string[]> {
   }
 
   const sortedUsable = [...usable].sort((a, b) => {
+    const aLite = a.includes('flash-lite') ? 1 : 0
+    const bLite = b.includes('flash-lite') ? 1 : 0
+    if (aLite !== bLite) return bLite - aLite
     const aFlash = a.includes('flash') && !a.includes('pro') ? 1 : 0
     const bFlash = b.includes('flash') && !b.includes('pro') ? 1 : 0
     if (aFlash !== bFlash) return bFlash - aFlash
@@ -274,55 +347,109 @@ async function postGenerateContent(
 }
 
 async function executeGeminiRequest(body: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const apiKey = getGeminiApiKey()
-  if (!apiKey) {
+  const keys = getAllConfiguredGeminiKeys()
+  if (keys.length === 0) {
     throw new GeminiNotConfiguredError()
   }
 
-  const cached = getCachedModel()
-  let candidates = cached ? [cached] : await discoverCandidateModels(apiKey)
+  let lastStatus = 0
+  let lastErrDetail = ''
+  let hitRateLimit = false
 
-  let lastResponse: Response | null = null
-  for (let i = 0; i < candidates.length; i++) {
-    const modelName = candidates[i]
-    const { payload, appliedThinkingConfig } = withFastThinkingConfig(modelName, body)
-    let res = await postGenerateContent(apiKey, modelName, payload)
+  for (let keyIdx = 0; keyIdx < keys.length; keyIdx++) {
+    const apiKey = keys[keyIdx]
+    const cached = getCachedModel()
+    let candidates: string[] =
+      cached && !isModelOnCooldown(apiKey, cached)
+        ? [cached]
+        : (await discoverCandidateModels(apiKey).catch(() => PREFERRED_MODELS)).filter(
+            (m) => !isModelOnCooldown(apiKey, m)
+          )
 
-    // Safe fallback if a model variant rejects thinkingConfig with 400
-    if (res.status === 400 && appliedThinkingConfig) {
-      res = await postGenerateContent(apiKey, modelName, body)
+    if (candidates.length === 0) {
+      candidates = PREFERRED_MODELS
     }
 
-    if (res.ok) {
-      setCachedModel(modelName)
-      return (await res.json()) as Record<string, unknown>
-    }
+    let expandedFromCache = !cached || candidates.length > 1
 
-    lastResponse = res
-    if ((res.status === 404 || res.status === 503) && cached && i === 0) {
-      setCachedModel('')
-      const discovered = await discoverCandidateModels(apiKey)
-      candidates = discovered.filter((m) => m !== modelName)
-      i = -1
-      continue
-    }
+    for (let i = 0; i < candidates.length; i++) {
+      const modelName = candidates[i]
+      const { payload, appliedThinkingConfig } = withFastThinkingConfig(modelName, body)
 
-    if (res.status === 400 || res.status === 401 || res.status === 403) {
+      let res: Response
+      try {
+        res = await postGenerateContent(apiKey, modelName, payload)
+        if (res.status === 400 && appliedThinkingConfig) {
+          res = await postGenerateContent(apiKey, modelName, body)
+        }
+      } catch (err) {
+        lastErrDetail = err instanceof Error ? err.message : 'Error de red'
+        continue
+      }
+
+      if (res.ok) {
+        setCachedModel(modelName)
+        return (await res.json()) as Record<string, unknown>
+      }
+
+      lastStatus = res.status
       const errJson = await res.json().catch(() => null)
-      const msg = errJson?.error?.message || ''
-      throw new Error(
-        msg || 'Tu API Key de Gemini parece inválida o sin permisos. Revísala en "Conectar Gemini".'
-      )
-    }
+      lastErrDetail = errJson?.error?.message || `código ${res.status}`
 
-    if (res.status !== 404 && res.status !== 503) {
+      // Invalid/unauthorized key -> move directly to the next backup key
+      if (res.status === 401 || res.status === 403) {
+        break
+      }
+
+      // Rate limit / quota exceeded on THIS model -> cooldown & fail over to next model (or next key)
+      if (res.status === 429) {
+        hitRateLimit = true
+        const isDailyQuota = /per day|daily|free_tier/i.test(lastErrDetail)
+        markModelCooldown(apiKey, modelName, isDailyQuota ? 15 * 60_000 : 60_000)
+        if (cached === modelName) {
+          setCachedModel('')
+        }
+        if (!expandedFromCache) {
+          expandedFromCache = true
+          const discovered = await discoverCandidateModels(apiKey).catch(() => PREFERRED_MODELS)
+          candidates = discovered.filter(
+            (m) => m !== modelName && !isModelOnCooldown(apiKey, m)
+          )
+          i = -1
+        }
+        continue
+      }
+
+      if (res.status === 404 || res.status === 503 || res.status >= 500) {
+        if (!expandedFromCache) {
+          expandedFromCache = true
+          const discovered = await discoverCandidateModels(apiKey).catch(() => PREFERRED_MODELS)
+          candidates = discovered.filter(
+            (m) => m !== modelName && !isModelOnCooldown(apiKey, m)
+          )
+          i = -1
+        }
+        continue
+      }
+
       break
     }
   }
 
-  const errJson = lastResponse ? await lastResponse.json().catch(() => null) : null
-  const errDetail = errJson?.error?.message || `código ${lastResponse?.status ?? 'desconocido'}`
-  throw new Error(`No se pudo generar con Gemini (${errDetail}).`)
+  if (hitRateLimit || lastStatus === 429) {
+    throw new Error(
+      'Se agotó la cuota disponible de tus modelos actuales. Agrega una clave de respaldo de otro proyecto de Google AI Studio en "Claves" o inténtalo más tarde.'
+    )
+  }
+
+  if (lastStatus === 400 || lastStatus === 401 || lastStatus === 403) {
+    throw new Error(
+      lastErrDetail ||
+        'Tu API Key de Gemini parece inválida o sin permisos. Revísala en la configuración de clave.'
+    )
+  }
+
+  throw new Error(`No se pudo generar con Gemini (${lastErrDetail || 'error de conexión'}).`)
 }
 
 async function callGeminiJSON<T>(params: {
@@ -406,11 +533,19 @@ export async function testGeminiConnection(
       const errJson = await res.json().catch(() => null)
       lastDetail = errJson?.error?.message || ''
 
-      if (res.status === 400 || res.status === 401 || res.status === 403) {
+      if (res.status === 401 || res.status === 403) {
         return {
           ok: false,
           error: lastDetail || `API Key inválida o sin permisos (código ${res.status}).`
         }
+      }
+    }
+
+    if (lastStatus === 429) {
+      return {
+        ok: false,
+        error:
+          'Esta clave alcanzó su límite diario o por minuto (429). Crea la clave en un proyecto nuevo de Google AI Studio.'
       }
     }
 
