@@ -71,8 +71,6 @@ interface CenterWizardPanelProps {
   project: ProjectState
   activeSite: BranchSiteState
   selectedElement: SelectedElementKey | null
-  compareLayout: 'split' | 'single'
-  compareBranchIds: [string, string]
   fullDomain: string
   hasAIKey: boolean
   aiBusyLabel: string | null
@@ -112,11 +110,7 @@ interface CenterWizardPanelProps {
   onSelectElement: (el: SelectedElementKey | null) => void
   onSelectVersion: (versionId: string) => void
   onForkWithAISite: (customSite: BranchSiteState, reason: string) => void
-  onSwitchBranch: (branchId: string) => void
-  onPromoteBranchToMain: (branchId: string) => void
   onSetCompareMode: (enabled: boolean) => void
-  onSetCompareLayout: (layout: 'split' | 'single') => void
-  onSetCompareBranchIds: (ids: [string, string]) => void
   onSetDomainExtension: (ext: '.pe' | '.mak-it.app') => void
   onSetCustomSlug: (slug: string) => void
   onPublishWeb: () => void
@@ -129,8 +123,6 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
   project,
   activeSite,
   selectedElement,
-  compareLayout,
-  compareBranchIds,
   fullDomain,
   hasAIKey,
   aiBusyLabel,
@@ -154,11 +146,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
   onSelectElement,
   onSelectVersion,
   onForkWithAISite,
-  onSwitchBranch,
-  onPromoteBranchToMain,
   onSetCompareMode,
-  onSetCompareLayout,
-  onSetCompareBranchIds,
   onSetDomainExtension,
   onSetCustomSlug,
   onPublishWeb,

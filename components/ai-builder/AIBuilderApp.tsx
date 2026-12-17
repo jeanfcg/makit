@@ -1265,8 +1265,6 @@ export const AIBuilderApp: React.FC = () => {
               project={{ ...project, activeTab: studioDrawerTab }}
               activeSite={draftSite}
               selectedElement={selectedElement}
-              compareLayout={compareLayout}
-              compareBranchIds={resolvedCompareIds}
               fullDomain={fullDomain}
               hasAIKey={hasAIKey}
               aiBusyLabel={aiBusyLabel}
@@ -1305,14 +1303,8 @@ export const AIBuilderApp: React.FC = () => {
               onSelectElement={handleSelectPreviewElement}
               onSelectVersion={handleSelectVersion}
               onForkWithAISite={handleForkWithAISite}
-              onSwitchBranch={handleSwitchBranch}
-              onPromoteBranchToMain={handlePromoteBranchToMain}
               onSetCompareMode={(enabled) =>
                 setProject((prev) => ({ ...prev, compareMode: enabled }))
-              }
-              onSetCompareLayout={setCompareLayout}
-              onSetCompareBranchIds={(ids) =>
-                setProject((prev) => ({ ...prev, compareBranchIds: ids }))
               }
               onSetDomainExtension={(ext) =>
                 setProject((prev) => ({ ...prev, domainExtension: ext }))

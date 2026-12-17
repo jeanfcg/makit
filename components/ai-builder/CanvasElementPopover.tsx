@@ -159,10 +159,10 @@ export const CanvasElementPopover: React.FC<CanvasElementPopoverProps> = ({
     setAiBusy('Buscando variantes...')
     try {
       if (selectedElement === 'brand') {
-        const names = await suggestBusinessNamesWithAI(
-          site.businessConcept || site.heroTitle,
-          site.personalityMood
-        )
+        const names = await suggestBusinessNamesWithAI({
+          businessConcept: site.businessConcept || site.heroTitle,
+          personalityMood: site.personalityMood
+        })
         setSuggestions(names)
       } else {
         const opts = await generateElementSuggestionsWithAI({

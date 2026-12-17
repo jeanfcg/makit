@@ -5,21 +5,18 @@ import { GazeTrackerProvider } from '@/components/gaze/GazeTrackerProvider'
 
 const plusJakarta = Plus_Jakarta_Sans({
   subsets: ['latin'],
-  weight: ['400', '500', '600', '700', '800'],
   variable: '--font-jakarta',
   display: 'swap'
 })
 
 const playfair = Playfair_Display({
   subsets: ['latin'],
-  weight: ['600', '700', '800'],
   variable: '--font-playfair',
   display: 'swap'
 })
 
 const sora = Sora({
   subsets: ['latin'],
-  weight: ['600', '700', '800'],
   variable: '--font-sora',
   display: 'swap'
 })
