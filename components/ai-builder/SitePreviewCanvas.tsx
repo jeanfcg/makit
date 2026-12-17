@@ -1,7 +1,16 @@
 'use client'
 
 import React from 'react'
-import { MapPin, ShieldCheck, Star } from 'lucide-react'
+import {
+  ArrowRight,
+  CheckCircle2,
+  CreditCard,
+  MapPin,
+  MessageCircle,
+  ShieldCheck,
+  Sparkles,
+  Star
+} from 'lucide-react'
 import { CatalogIllustration } from './CatalogIllustration'
 import { BranchSiteState, DeviceViewport } from './types'
 import { formatPEN, formatWhatsAppDisplay, getContrastTextColor, sortAndGroupCatalog } from './utils'
@@ -10,6 +19,7 @@ export interface ComputedSiteTheme {
   accentTextColor: string
   promoTextColor: string
   fontClass: string
+  headingFontClass: string
   radiusClass: string
   spacingClass: string
   titleSizeClass: string
@@ -26,14 +36,15 @@ export function computeSiteThemeTokens(
   const accentTextColor = getContrastTextColor(d.accentColor)
   const promoTextColor = getContrastTextColor(site.promoBgColor || d.accentColor)
 
-  const fontClass =
+  const fontClass = 'font-sans'
+  const headingFontClass =
     d.fontStyle === 'serif'
-      ? 'font-serif'
+      ? 'font-serif tracking-tight'
       : d.fontStyle === 'display'
-      ? 'font-sans tracking-tight'
+      ? 'font-display-heading tracking-tight'
       : d.fontStyle === 'rounded'
       ? 'font-sans tracking-normal'
-      : 'font-sans'
+      : 'font-sans tracking-tight'
 
   const radiusClass =
     d.cardRadius === 'sharp'
@@ -45,20 +56,20 @@ export function computeSiteThemeTokens(
       : 'rounded-2xl'
 
   const spacingClass = compact
-    ? 'py-3.5 px-3.5'
-    : d.sectionSpacing === 'compact'
     ? 'py-4 px-4'
+    : d.sectionSpacing === 'compact'
+    ? 'py-6 px-5 sm:px-8'
     : d.sectionSpacing === 'airy'
-    ? 'py-9 px-5 sm:px-7'
-    : 'py-6 px-4 sm:px-6'
+    ? 'py-10 sm:py-14 px-5 sm:px-10'
+    : 'py-8 sm:py-10 px-5 sm:px-8'
 
   const titleSizeClass = compact
-    ? 'text-base'
+    ? 'text-lg leading-tight'
     : d.fontScale === 'large'
-    ? 'text-2xl sm:text-3xl'
+    ? 'text-3xl sm:text-5xl leading-[1.08]'
     : d.fontScale === 'compact'
-    ? 'text-lg sm:text-xl'
-    : 'text-xl sm:text-2xl'
+    ? 'text-xl sm:text-2xl leading-tight'
+    : 'text-2xl sm:text-4xl leading-[1.12]'
 
   const cardGridClass =
     compact || deviceView === 'mobile' || d.catalogLayout === 'list'
@@ -75,12 +86,20 @@ export function computeSiteThemeTokens(
     accentTextColor,
     promoTextColor,
     fontClass,
+    headingFontClass,
     radiusClass,
     spacingClass,
     titleSizeClass,
     cardGridClass,
     visibleSections
   }
+}
+
+function HighlightVectorIcon({ index, color }: { index: number; color: string }) {
+  const props = { className: 'w-4 h-4 shrink-0', strokeWidth: 1.85, style: { color } }
+  if (index === 0) return <CheckCircle2 {...props} />
+  if (index === 1) return <CreditCard {...props} />
+  return <ShieldCheck {...props} />
 }
 
 interface SitePreviewCanvasProps {
@@ -92,8 +111,7 @@ interface SitePreviewCanvasProps {
 }
 
 /**
- * Pure presentational renderer for a BranchSiteState snapshot.
- * Used both for interactive hover timeline previews and lightweight read-only views.
+ * High-craft storefront renderer used for timeline hover previews and branch comparisons.
  */
 export const SitePreviewCanvas: React.FC<SitePreviewCanvasProps> = ({
   site,
@@ -107,6 +125,7 @@ export const SitePreviewCanvas: React.FC<SitePreviewCanvasProps> = ({
     accentTextColor,
     promoTextColor,
     fontClass,
+    headingFontClass,
     radiusClass,
     spacingClass,
     titleSizeClass,
@@ -122,337 +141,465 @@ export const SitePreviewCanvas: React.FC<SitePreviewCanvasProps> = ({
       className={`flex flex-col ${fontClass} ${className}`}
       style={{ backgroundColor: d.pageBg, color: d.textColor }}
     >
-      {/* Navbar */}
+      {/* Promo strip */}
+      {visibleSections.includes('promoBanner') && site.promoText?.trim() && (
+        <div
+          style={{
+            backgroundColor: site.promoBgColor || d.accentColor,
+            color: promoTextColor
+          }}
+          className="px-4 py-2 text-center text-[11px] font-medium tracking-wide"
+        >
+          {site.promoText}
+        </div>
+      )}
+
+      {/* Editorial Storefront Navbar */}
       <div
         style={{
           backgroundColor: d.navbarBg,
           color: d.navbarTextColor,
           borderColor: d.borderColor
         }}
-        className="px-4 py-2.5 border-b flex items-center justify-between gap-2"
+        className="px-5 sm:px-8 py-3.5 border-b flex items-center justify-between gap-3"
       >
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0">
           {site.logoDataUrl ? (
             /* eslint-disable-next-line @next/next/no-img-element */
             <img
               src={site.logoDataUrl}
               alt={site.businessName || 'Logo'}
-              className="w-6 h-6 rounded-md object-cover shrink-0 border"
+              className="w-8 h-8 rounded-lg object-cover shrink-0 border"
               style={{ borderColor: d.borderColor }}
             />
           ) : (
             <div
-              className="w-6 h-6 rounded-md flex items-center justify-center text-[11px] font-black shrink-0"
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-extrabold shrink-0"
               style={{ backgroundColor: d.accentColor, color: accentTextColor }}
             >
               {(site.businessName || 'M').slice(0, 1).toUpperCase()}
             </div>
           )}
-          <span className="font-extrabold text-xs truncate">
+          <span className={`${headingFontClass} font-bold text-sm sm:text-base truncate`}>
             {site.businessName || 'Mi Negocio'}
           </span>
         </div>
+
+        {!compact && deviceView === 'desktop' && (
+          <div className="hidden sm:flex items-center gap-5 text-xs font-medium opacity-75">
+            <span>Inicio</span>
+            <span>{site.catalogTitle}</span>
+            <span>Contacto</span>
+          </div>
+        )}
+
         <span
-          className="text-[10px] font-semibold opacity-75 shrink-0"
-          style={{ color: d.navbarTextColor }}
+          style={{ backgroundColor: d.accentColor, color: accentTextColor }}
+          className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1.5 rounded-full shrink-0 shadow-2xs"
         >
-          {site.catalogTitle}
+          <MessageCircle className="w-3 h-3" />
+          WhatsApp
         </span>
       </div>
 
-      {/* Ordered sections */}
-      {visibleSections.map((sectionKey) => {
-        if (sectionKey === 'promoBanner') {
-          if (!site.promoText?.trim()) return null
-          return (
-            <div
-              key="promoBanner"
-              style={{
-                backgroundColor: site.promoBgColor || d.accentColor,
-                color: promoTextColor
-              }}
-              className="px-4 py-1.5 text-center text-[11px] font-bold"
-            >
-              {site.promoText}
-            </div>
-          )
-        }
+      {/* Modular Ordered Sections (excluding promoBanner rendered above navbar) */}
+      {visibleSections
+        .filter((s) => s !== 'promoBanner')
+        .map((sectionKey) => {
+          if (sectionKey === 'hero') {
+            const isSplit = d.heroLayout === 'split-left' && !compact && deviceView === 'desktop'
+            const isMinimal = d.heroLayout === 'minimal'
+            const isCardHero = d.heroLayout === 'banner-card'
 
-        if (sectionKey === 'hero') {
-          const isSplit = d.heroLayout === 'split-left' && !compact && deviceView === 'desktop'
-          const isMinimal = d.heroLayout === 'minimal'
-          const isCardHero = d.heroLayout === 'banner-card'
-
-          return (
-            <div
-              key="hero"
-              style={{
-                background: isCardHero ? d.pageBg : d.heroBg,
-                color: d.heroTextColor,
-                borderColor: d.borderColor
-              }}
-              className={`${spacingClass} border-b`}
-            >
+            return (
               <div
-                style={
-                  isCardHero
-                    ? { background: d.heroBg, color: d.heroTextColor, borderColor: d.borderColor }
-                    : undefined
-                }
-                className={`${isCardHero ? `${radiusClass} p-4 border shadow-2xs` : ''} ${
-                  isSplit
-                    ? 'grid grid-cols-12 gap-4 items-center text-left'
-                    : isMinimal
-                    ? 'text-left'
-                    : 'text-center'
-                }`}
+                key="hero"
+                style={{
+                  background: isCardHero ? d.pageBg : d.heroBg,
+                  color: d.heroTextColor,
+                  borderColor: d.borderColor
+                }}
+                className={`${spacingClass} border-b`}
               >
-                <div className={isSplit ? 'col-span-7 space-y-2' : 'space-y-2'}>
-                  {site.heroBadge?.trim() && (
-                    <span
-                      className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold border"
-                      style={{
-                        borderColor: d.accentColor,
-                        backgroundColor: `${d.accentColor}1f`,
-                        color: d.heroTextColor
-                      }}
-                    >
-                      {site.heroBadge}
-                    </span>
-                  )}
-                  <h2 className={`${titleSizeClass} font-extrabold leading-tight`}>
-                    {site.heroTitle}
-                  </h2>
-                  <p className="text-xs opacity-90 leading-snug line-clamp-3">
-                    {site.heroSubtitle}
-                  </p>
-                  <div
-                    className={`flex flex-wrap items-center gap-2 pt-1 ${
-                      isSplit || isMinimal ? 'justify-start' : 'justify-center'
-                    }`}
-                  >
-                    <span
-                      style={{ backgroundColor: d.accentColor, color: accentTextColor }}
-                      className="px-4 py-1.5 rounded-full font-extrabold text-[11px] shadow-2xs"
-                    >
-                      {site.buttonText}
-                    </span>
-                    {site.secondaryButtonText?.trim() && (
+                <div
+                  style={
+                    isCardHero
+                      ? { background: d.heroBg, color: d.heroTextColor, borderColor: d.borderColor }
+                      : undefined
+                  }
+                  className={`max-w-5xl mx-auto ${
+                    isCardHero ? `${radiusClass} p-6 sm:p-8 border shadow-sm` : ''
+                  } ${
+                    isSplit
+                      ? 'grid grid-cols-12 gap-7 items-center text-left'
+                      : isMinimal
+                      ? 'text-left max-w-3xl'
+                      : 'text-center max-w-3xl'
+                  }`}
+                >
+                  <div className={isSplit ? 'col-span-7 space-y-4' : 'space-y-4'}>
+                    {site.heroBadge?.trim() && (
                       <span
-                        className="px-3 py-1.5 rounded-full font-bold text-[11px] border opacity-90"
-                        style={{ borderColor: d.heroTextColor }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold tracking-wide border"
+                        style={{
+                          borderColor: `${d.accentColor}45`,
+                          backgroundColor: `${d.accentColor}15`,
+                          color: d.heroTextColor
+                        }}
                       >
-                        {site.secondaryButtonText}
+                        <Sparkles className="w-3 h-3" style={{ color: d.accentColor }} />
+                        {site.heroBadge}
                       </span>
                     )}
-                  </div>
-                </div>
-                {site.heroImageDataUrl && (
-                  <div className={isSplit ? 'col-span-5' : 'mt-2.5'}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={site.heroImageDataUrl}
-                      alt="Portada"
-                      className={`w-full ${compact ? 'h-24' : 'h-36'} object-cover ${radiusClass} border`}
-                      style={{ borderColor: d.borderColor }}
-                    />
-                  </div>
-                )}
-              </div>
-            </div>
-          )
-        }
 
-        if (sectionKey === 'highlights') {
-          if (!site.highlights.length) return null
-          return (
-            <div
-              key="highlights"
-              style={{ borderColor: d.borderColor }}
-              className="px-4 py-3 border-b grid grid-cols-3 gap-2"
-            >
-              {site.highlights.slice(0, 3).map((hl) => (
-                <div
-                  key={hl.id}
-                  style={{ backgroundColor: d.surfaceBg, borderColor: d.borderColor }}
-                  className={`p-2 border ${radiusClass} text-left`}
-                >
-                  <div className="flex items-center gap-1">
-                    <ShieldCheck className="w-3 h-3 shrink-0" style={{ color: d.accentColor }} />
-                    <span className="text-[10px] font-bold truncate">{hl.title}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )
-        }
+                    <h1 className={`${titleSizeClass} ${headingFontClass} font-bold`}>
+                      {site.heroTitle}
+                    </h1>
 
-        if (sectionKey === 'catalog') {
-          return (
-            <div key="catalog" className="px-4 py-3.5 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-extrabold text-xs">{site.catalogTitle}</h3>
-                <span
-                  className="text-[10px] font-bold px-2 py-0.5 rounded-full border"
-                  style={{
-                    backgroundColor: d.surfaceBg,
-                    borderColor: d.borderColor,
-                    color: d.mutedTextColor
-                  }}
-                >
-                  {site.items.length} {site.itemPlural}
-                </span>
-              </div>
+                    <p className="text-xs sm:text-sm opacity-85 leading-relaxed max-w-xl">
+                      {site.heroSubtitle}
+                    </p>
 
-              {site.items.length === 0 ? (
-                <div
-                  style={{ backgroundColor: d.surfaceBg, borderColor: d.borderColor }}
-                  className={`p-3.5 ${radiusClass} border border-dashed text-center`}
-                >
-                  <p className="text-[11px] font-semibold opacity-75">
-                    Catálogo listo para agregar {site.itemPlural}
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  {groups.slice(0, compact ? 2 : groups.length).map((group) => (
-                    <div key={group.category} className="space-y-1.5">
+                    <div
+                      className={`flex flex-wrap items-center gap-2.5 pt-1 ${
+                        isSplit || isMinimal ? 'justify-start' : 'justify-center'
+                      }`}
+                    >
                       <span
-                        className="block text-[10px] font-extrabold uppercase tracking-wider"
-                        style={{ color: d.accentColor }}
+                        style={{ backgroundColor: d.accentColor, color: accentTextColor }}
+                        className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full font-semibold text-xs shadow-sm"
                       >
-                        {group.category}
+                        {site.buttonText}
+                        <ArrowRight className="w-3.5 h-3.5" />
                       </span>
-                      <div className={`grid gap-2 ${cardGridClass}`}>
-                        {group.items.slice(0, compact ? 3 : group.items.length).map((item) => (
-                          <div
-                            key={item.id}
-                            style={{
-                              backgroundColor:
-                                d.cardStyle === 'minimal' ? 'transparent' : d.surfaceBg,
-                              borderColor:
-                                d.cardStyle === 'soft' ? 'transparent' : d.borderColor
-                            }}
-                            className={`border ${radiusClass} p-2 flex items-center gap-2 text-left`}
-                          >
-                            <CatalogIllustration
-                              image={item.image}
-                              alt={item.name}
-                              className="w-10 h-10 shrink-0 rounded-lg overflow-hidden"
-                            />
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center justify-between gap-1">
-                                <span className="text-[11px] font-bold truncate">
-                                  {item.name}
-                                </span>
-                                {item.isFeatured && (
-                                  <Star className="w-3 h-3 shrink-0 fill-amber-400 text-amber-500" />
-                                )}
-                              </div>
-                              <p
-                                className="text-[10px] truncate"
-                                style={{ color: d.mutedTextColor }}
-                              >
-                                {item.description}
-                              </p>
-                            </div>
-                            <span
-                              className="text-[11px] font-black shrink-0"
-                              style={{ color: d.accentColor }}
-                            >
-                              {formatPEN(item.price)}
+                      {site.secondaryButtonText?.trim() && (
+                        <span
+                          className="px-4 py-2.5 rounded-full font-semibold text-xs border opacity-85"
+                          style={{ borderColor: `${d.heroTextColor}40` }}
+                        >
+                          {site.secondaryButtonText}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {(isSplit || site.heroImageDataUrl) && !compact && (
+                    <div className={isSplit ? 'col-span-5' : 'mt-6'}>
+                      {site.heroImageDataUrl ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={site.heroImageDataUrl}
+                          alt="Portada"
+                          className={`w-full h-52 object-cover ${radiusClass} border shadow-md`}
+                          style={{ borderColor: d.borderColor }}
+                        />
+                      ) : (
+                        <div
+                          style={{ backgroundColor: d.surfaceBg, borderColor: d.borderColor, color: d.textColor }}
+                          className={`${radiusClass} border p-5 shadow-sm space-y-3 text-left`}
+                        >
+                          <div className="flex items-center justify-between border-b pb-2.5" style={{ borderColor: d.borderColor }}>
+                            <span className="text-xs font-bold uppercase tracking-wider" style={{ color: d.accentColor }}>
+                              Escaparate activo
+                            </span>
+                            <span className="text-[11px] font-semibold opacity-70">
+                              {site.items.length} {site.itemPlural}
                             </span>
                           </div>
-                        ))}
+                          <div className="space-y-2">
+                            {(site.paymentMethods || []).slice(0, 3).map((pm) => (
+                              <div key={pm} className="flex items-center gap-2 text-xs font-medium">
+                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" style={{ color: d.accentColor }} />
+                                <span>Pagos con {pm}</span>
+                              </div>
+                            ))}
+                            {site.addressOrHours?.trim() && (
+                              <div className="flex items-center gap-2 text-xs opacity-80 pt-1">
+                                <MapPin className="w-3.5 h-3.5 shrink-0" style={{ color: d.accentColor }} />
+                                <span className="truncate">{site.addressOrHours}</span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )
+          }
+
+          if (sectionKey === 'highlights') {
+            if (!site.highlights.length) return null
+            return (
+              <div
+                key="highlights"
+                style={{ borderColor: d.borderColor }}
+                className="px-5 sm:px-8 py-5 border-b"
+              >
+                <div className="max-w-5xl mx-auto grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {site.highlights.slice(0, 3).map((hl, idx) => (
+                    <div
+                      key={hl.id}
+                      style={{ backgroundColor: d.surfaceBg, borderColor: d.borderColor }}
+                      className={`p-3.5 border ${radiusClass} flex items-start gap-3 text-left`}
+                    >
+                      <div
+                        className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+                        style={{ backgroundColor: `${d.accentColor}16` }}
+                      >
+                        <HighlightVectorIcon index={idx} color={d.accentColor} />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block text-xs font-bold">{hl.title}</span>
+                        <span
+                          className="block text-[11px] leading-snug mt-0.5 line-clamp-2"
+                          style={{ color: d.mutedTextColor }}
+                        >
+                          {hl.detail}
+                        </span>
                       </div>
                     </div>
                   ))}
                 </div>
-              )}
-            </div>
-          )
-        }
+              </div>
+            )
+          }
 
-        if (sectionKey === 'story' && !compact) {
-          return (
-            <div
-              key="story"
-              style={{ backgroundColor: d.surfaceBg, borderColor: d.borderColor }}
-              className={`mx-4 mb-3 p-3 border ${radiusClass} text-left`}
-            >
-              <h4 className="text-xs font-extrabold">{site.storyTitle}</h4>
-              <p className="text-[11px] mt-0.5 line-clamp-2" style={{ color: d.mutedTextColor }}>
-                {site.storyText}
-              </p>
-            </div>
-          )
-        }
-
-        if (sectionKey === 'testimonials' && !compact && site.testimonials.length > 0) {
-          return (
-            <div
-              key="testimonials"
-              style={{ borderColor: d.borderColor }}
-              className={`mx-4 mb-3 p-3 border ${radiusClass} space-y-1.5`}
-            >
-              <h4 className="text-[10px] font-extrabold uppercase tracking-wider opacity-75">
-                Opiniones
-              </h4>
-              <div className="grid grid-cols-2 gap-2">
-                {site.testimonials.slice(0, 2).map((t) => (
-                  <div
-                    key={t.id}
-                    style={{ backgroundColor: d.surfaceBg, borderColor: d.borderColor }}
-                    className={`p-2 border ${radiusClass}`}
-                  >
-                    <p className="text-[10px] italic line-clamp-2">&ldquo;{t.quote}&rdquo;</p>
+          if (sectionKey === 'catalog') {
+            return (
+              <div key="catalog" className="px-5 sm:px-8 py-7 space-y-5">
+                <div className="max-w-5xl mx-auto space-y-4">
+                  <div className="flex items-end justify-between gap-3 border-b pb-3" style={{ borderColor: d.borderColor }}>
+                    <div>
+                      <span
+                        className="text-[10px] font-bold uppercase tracking-widest block"
+                        style={{ color: d.accentColor }}
+                      >
+                        Catálogo oficial
+                      </span>
+                      <h3 className={`${headingFontClass} font-bold text-lg sm:text-xl mt-0.5`}>
+                        {site.catalogTitle}
+                      </h3>
+                    </div>
                     <span
-                      className="block text-[9px] font-bold mt-0.5"
-                      style={{ color: d.accentColor }}
+                      className="text-[11px] font-semibold px-2.5 py-1 rounded-full border"
+                      style={{
+                        backgroundColor: d.surfaceBg,
+                        borderColor: d.borderColor,
+                        color: d.mutedTextColor
+                      }}
                     >
-                      — {t.author}
+                      {site.items.length} {site.itemPlural}
                     </span>
                   </div>
-                ))}
-              </div>
-            </div>
-          )
-        }
 
-        if (sectionKey === 'contact') {
-          return (
-            <div
-              key="contact"
-              style={{ backgroundColor: d.surfaceBg, borderColor: d.borderColor }}
-              className={`mx-4 mb-3 p-2.5 border ${radiusClass} flex items-center justify-between gap-2 text-left`}
-            >
-              <div className="text-[11px] min-w-0">
-                <span className="font-extrabold block truncate">{site.contactTitle}</span>
-                <span className="text-[10px] opacity-85 block truncate">
-                  {formatWhatsAppDisplay(site.whatsappNumber)}
-                </span>
-                {site.addressOrHours?.trim() && (
+                  {site.items.length === 0 ? (
+                    <div
+                      style={{ backgroundColor: d.surfaceBg, borderColor: d.borderColor }}
+                      className={`p-6 ${radiusClass} border border-dashed text-center`}
+                    >
+                      <p className="text-xs font-semibold opacity-75">
+                        Aquí se mostrarán tus {site.itemPlural} con foto, precio claro y botón directo a WhatsApp.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-5">
+                      {groups.slice(0, compact ? 2 : groups.length).map((group) => (
+                        <div key={group.category} className="space-y-2.5">
+                          <span
+                            className="block text-[11px] font-bold uppercase tracking-wider"
+                            style={{ color: d.accentColor }}
+                          >
+                            {group.category}
+                          </span>
+                          <div className={`grid gap-3 ${cardGridClass}`}>
+                            {group.items.slice(0, compact ? 4 : group.items.length).map((item) => (
+                              <div
+                                key={item.id}
+                                style={{
+                                  backgroundColor:
+                                    d.cardStyle === 'minimal' ? 'transparent' : d.surfaceBg,
+                                  borderColor:
+                                    d.cardStyle === 'soft' ? 'transparent' : d.borderColor
+                                }}
+                                className={`border ${radiusClass} p-3 flex items-center gap-3 text-left ${
+                                  d.cardStyle === 'elevated' || d.cardElevation ? 'shadow-xs' : ''
+                                }`}
+                              >
+                                <CatalogIllustration
+                                  image={item.image}
+                                  alt={item.name}
+                                  className="w-14 h-14 shrink-0 rounded-xl overflow-hidden"
+                                />
+                                <div className="flex-1 min-w-0 space-y-0.5">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-bold truncate">
+                                      {item.name}
+                                    </span>
+                                    <span
+                                      className="text-xs font-extrabold shrink-0"
+                                      style={{ color: d.accentColor }}
+                                    >
+                                      {formatPEN(item.price)}
+                                    </span>
+                                  </div>
+                                  {item.isFeatured && (
+                                    <span
+                                      className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded"
+                                      style={{
+                                        backgroundColor: `${d.accentColor}1c`,
+                                        color: d.accentColor
+                                      }}
+                                    >
+                                      <Star className="w-2.5 h-2.5 fill-current" />
+                                      {item.badge || site.featuredBadge}
+                                    </span>
+                                  )}
+                                  <p
+                                    className="text-[11px] line-clamp-2 leading-snug"
+                                    style={{ color: d.mutedTextColor }}
+                                  >
+                                    {item.description}
+                                  </p>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )
+          }
+
+          if (sectionKey === 'story' && !compact) {
+            return (
+              <div key="story" className="px-5 sm:px-8 pb-6">
+                <div
+                  style={{ backgroundColor: d.surfaceBg, borderColor: d.borderColor }}
+                  className={`max-w-5xl mx-auto p-5 border ${radiusClass} flex flex-col sm:flex-row gap-4 items-center text-left`}
+                >
+                  {site.storyImageDataUrl && (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={site.storyImageDataUrl}
+                      alt={site.storyTitle}
+                      className={`w-24 h-24 object-cover ${radiusClass} shrink-0 border`}
+                      style={{ borderColor: d.borderColor }}
+                    />
+                  )}
+                  <div className="space-y-1 flex-1">
+                    <span
+                      className="text-[10px] font-bold uppercase tracking-widest block"
+                      style={{ color: d.accentColor }}
+                    >
+                      Nuestra esencia
+                    </span>
+                    <h4 className={`${headingFontClass} text-base font-bold`}>
+                      {site.storyTitle}
+                    </h4>
+                    <p className="text-xs leading-relaxed" style={{ color: d.mutedTextColor }}>
+                      {site.storyText}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )
+          }
+
+          if (sectionKey === 'testimonials' && !compact && site.testimonials.length > 0) {
+            return (
+              <div key="testimonials" className="px-5 sm:px-8 pb-6">
+                <div className="max-w-5xl mx-auto space-y-2.5">
+                  <h4 className="text-[11px] font-bold uppercase tracking-widest opacity-70">
+                    Opiniones de clientes
+                  </h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {site.testimonials.slice(0, 2).map((t) => (
+                      <div
+                        key={t.id}
+                        style={{ backgroundColor: d.surfaceBg, borderColor: d.borderColor }}
+                        className={`p-4 border ${radiusClass} space-y-2`}
+                      >
+                        <div className="flex gap-0.5 text-amber-500">
+                          {[0, 1, 2, 3, 4].map((n) => (
+                            <Star key={n} className="w-3 h-3 fill-current" />
+                          ))}
+                        </div>
+                        <p className="text-xs leading-relaxed">&ldquo;{t.quote}&rdquo;</p>
+                        <span className="block text-[11px] font-bold" style={{ color: d.accentColor }}>
+                          {t.author}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )
+          }
+
+          if (sectionKey === 'contact') {
+            return (
+              <div key="contact" className="px-5 sm:px-8 pb-7">
+                <div
+                  style={{ backgroundColor: d.surfaceBg, borderColor: d.borderColor }}
+                  className={`max-w-5xl mx-auto p-5 border ${radiusClass} flex flex-wrap items-center justify-between gap-4 text-left shadow-xs`}
+                >
+                  <div className="space-y-1 min-w-0">
+                    <span className="text-sm font-bold block">{site.contactTitle}</span>
+                    <span className="text-xs font-medium opacity-85 block">
+                      {formatWhatsAppDisplay(site.whatsappNumber)}
+                    </span>
+                    {site.addressOrHours?.trim() && (
+                      <span
+                        className="text-xs flex items-center gap-1.5"
+                        style={{ color: d.mutedTextColor }}
+                      >
+                        <MapPin className="w-3.5 h-3.5 shrink-0" />
+                        {site.addressOrHours}
+                      </span>
+                    )}
+                    {site.paymentMethods.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {site.paymentMethods.map((pm) => (
+                          <span
+                            key={pm}
+                            className="text-[10px] font-semibold px-2 py-0.5 rounded-full border"
+                            style={{ borderColor: d.borderColor, color: d.mutedTextColor }}
+                          >
+                            {pm}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                   <span
-                    className="text-[10px] flex items-center gap-1 truncate"
-                    style={{ color: d.mutedTextColor }}
+                    style={{ backgroundColor: d.accentColor, color: accentTextColor }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold shrink-0 shadow-xs"
                   >
-                    <MapPin className="w-2.5 h-2.5 shrink-0" />
-                    {site.addressOrHours}
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    Escribir ahora
                   </span>
-                )}
+                </div>
               </div>
-              <span
-                style={{ backgroundColor: d.accentColor, color: accentTextColor }}
-                className="px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0"
-              >
-                WhatsApp
-              </span>
-            </div>
-          )
-        }
+            )
+          }
 
-        return null
-      })}
+          return null
+        })}
+
+      {/* Editorial Mini Footer */}
+      {!compact && (
+        <div
+          style={{ borderColor: d.borderColor, color: d.mutedTextColor }}
+          className="px-5 sm:px-8 py-4 border-t text-center text-[11px]"
+        >
+          {site.businessName || 'Mi Negocio'} · Catálogo y pedidos directos por WhatsApp
+        </div>
+      )}
     </div>
   )
 }

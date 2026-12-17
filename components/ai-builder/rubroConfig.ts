@@ -44,14 +44,14 @@ export const PERSONALITY_VIBES: {
 ]
 
 export const CURATED_COLORS = [
-  '#6d28d9',
-  '#0f766e',
   '#b45309',
+  '#0f766e',
+  '#1c1917',
   '#be123c',
+  '#047857',
   '#1d4ed8',
-  '#eab308',
-  '#0f172a',
-  '#059669'
+  '#9a3412',
+  '#4338ca'
 ]
 
 export const DEFAULT_PAYMENT_OPTIONS = ['Yape', 'Plin', 'Efectivo', 'Tarjeta']
@@ -79,24 +79,24 @@ export const GALLERY_ICONS: { id: string; label: string; image: string }[] = [
 
 export function createDefaultDesignTokens(): DesignTokens {
   return {
-    pageBg: '#ffffff',
-    surfaceBg: '#f8fafc',
+    pageBg: '#faf9f6',
+    surfaceBg: '#ffffff',
     navbarBg: '#ffffff',
-    navbarTextColor: '#0f172a',
-    heroBg: 'linear-gradient(135deg, #f5f3ff 0%, #eef2ff 100%)',
-    heroTextColor: '#0f172a',
-    textColor: '#0f172a',
-    mutedTextColor: '#475569',
-    accentColor: '#6d28d9',
-    borderColor: '#e2e8f0',
-    fontStyle: 'sans',
+    navbarTextColor: '#1c1917',
+    heroBg: 'linear-gradient(145deg, #faf8f3 0%, #f3efe6 55%, #ede6d8 100%)',
+    heroTextColor: '#1c1917',
+    textColor: '#1c1917',
+    mutedTextColor: '#57534e',
+    accentColor: '#b45309',
+    borderColor: '#e7e5e0',
+    fontStyle: 'serif',
     fontScale: 'normal',
-    heroLayout: 'centered',
+    heroLayout: 'split-left',
     catalogLayout: 'grid-2',
     cardRadius: 'rounded',
-    cardStyle: 'outlined',
-    sectionSpacing: 'normal',
-    cardElevation: false
+    cardStyle: 'elevated',
+    sectionSpacing: 'airy',
+    cardElevation: true
   }
 }
 
@@ -121,37 +121,37 @@ export function createBlankBranchState(): BranchSiteState {
     featuredBadge: 'Destacado',
     categories: ['Destacados', 'General'],
 
-    sectionOrder: ['hero', 'catalog', 'contact'],
+    sectionOrder: ['promoBanner', 'hero', 'highlights', 'catalog', 'story', 'contact'],
     hiddenSections: [],
 
-    promoText: '🎉 Atención directa por WhatsApp · Consultas sin compromiso',
-    promoBgColor: '#6d28d9',
+    promoText: 'Atención directa por WhatsApp · Pedidos y consultas sin intermediarios',
+    promoBgColor: '#1c1917',
 
-    heroBadge: 'Bienvenido a nuestra tienda',
-    heroTitle: 'Tu página web lista para recibir clientes',
-    heroSubtitle: 'Describe qué ofreces en el chat o elige una idea para personalizar colores, secciones y textos a tu medida.',
-    buttonText: 'Escribir por WhatsApp',
-    secondaryButtonText: '',
+    heroBadge: 'Calidad local y trato directo',
+    heroTitle: 'Tu escaparate digital listo para recibir clientes',
+    heroSubtitle: 'Cuéntame qué vendes en el chat o toca cualquier sección de esta página para darle tu estilo propio, precios claros y pedidos por WhatsApp.',
+    buttonText: 'Hacer pedido por WhatsApp',
+    secondaryButtonText: 'Ver catálogo',
     heroImageDataUrl: undefined,
 
     highlights: [
       {
         id: 'hl-1',
-        emoji: '⚡',
-        title: 'Atención rápida',
-        detail: 'Respuestas y pedidos al instante por WhatsApp'
+        emoji: '',
+        title: 'Atención inmediata',
+        detail: 'Consultas y cotizaciones directas a tu WhatsApp'
       },
       {
         id: 'hl-2',
-        emoji: '💜',
-        title: 'Pagos fáciles',
-        detail: 'Aceptamos Yape, Plin y efectivo'
+        emoji: '',
+        title: 'Pagos flexibles',
+        detail: 'Aceptamos Yape, Plin, efectivo y transferencia'
       },
       {
         id: 'hl-3',
-        emoji: '🤝',
-        title: 'Trato directo',
-        detail: 'Sin intermediarios ni comisiones extra'
+        emoji: '',
+        title: 'Precios claros',
+        detail: 'Sin recargos ocultos ni intermediarios'
       }
     ],
 

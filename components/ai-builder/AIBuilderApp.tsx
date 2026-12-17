@@ -43,13 +43,14 @@ import {
   parseInstantVoiceCommand
 } from '@/lib/geminiService'
 import { useFreeHandsVoice } from './useFreeHandsVoice'
-import { TopVersionGraph } from './TopVersionGraph'
+import { VerticalVersionTree } from './VerticalVersionTree'
+import { FloatingChatPopup } from './FloatingChatPopup'
 import { CenterWizardPanel } from './CenterWizardPanel'
 import { RightLivePreview } from './RightLivePreview'
 import { PrintCatalogModal } from './PrintCatalogModal'
 import { GeminiKeyModal } from './GeminiKeyModal'
 import { CompareBranchesModal } from './CompareBranchesModal'
-import { Eye, KeyRound, MessageSquare, RotateCcw } from 'lucide-react'
+import { Eye, KeyRound, RotateCcw, TreePine, X } from 'lucide-react'
 
 const STORAGE_KEY_V5 = 'makit_project_state_v5'
 const LEGACY_STORAGE_KEY_V4 = 'makit_project_state_v4'
@@ -82,7 +83,10 @@ export const AIBuilderApp: React.FC = () => {
   const [aiBusyLabel, setAiBusyLabel] = useState<string | null>(null)
   const [aiError, setAiError] = useState<string | null>(null)
   const [isAIBuilding, setIsAIBuilding] = useState(false)
-  const [mobileTab, setMobileTab] = useState<'companion' | 'preview'>('companion')
+  const [isChatOpen, setIsChatOpen] = useState(false)
+  const [showTreePanel, setShowTreePanel] = useState(true)
+  const [studioDrawerTab, setStudioDrawerTab] = useState<'catalog' | 'design' | 'publish' | null>(null)
+  const [mobileTab, setMobileTab] = useState<'tree' | 'preview'>('preview')
   const [toastMessage, setToastMessage] = useState<string | null>(null)
   const [focusChatTick, setFocusChatTick] = useState<number>(0)
 
@@ -551,9 +555,11 @@ export const AIBuilderApp: React.FC = () => {
           return 'Mostrando vista de computadora'
         case 'open_catalog':
           setProject((prev) => ({ ...prev, activeTab: 'catalog', compareMode: false }))
+          setStudioDrawerTab('catalog')
           return 'Abriendo catálogo'
         case 'open_publish':
           setProject((prev) => ({ ...prev, activeTab: 'publish', compareMode: false }))
+          setStudioDrawerTab('publish')
           return 'Abriendo opciones para compartir'
         default:
           return null
@@ -942,17 +948,25 @@ export const AIBuilderApp: React.FC = () => {
 
   const handleOpenChatForElement = (el: SelectedElementKey) => {
     setSelectedElement(el)
+    setStudioDrawerTab(null)
+    setIsChatOpen(true)
     setProject((prev) => ({ ...prev, activeTab: 'chat', compareMode: false }))
-    setMobileTab('companion')
     setFocusChatTick((t) => t + 1)
   }
 
   const handleSwitchTab = (tab: WorkspaceTab) => {
+    if (tab === 'chat') {
+      setStudioDrawerTab(null)
+      setIsChatOpen(true)
+      setProject((prev) => ({ ...prev, activeTab: 'chat', compareMode: false }))
+      return
+    }
     setProject((prev) => ({
       ...prev,
       activeTab: tab,
       compareMode: false
     }))
+    setStudioDrawerTab(tab)
     if (tab === 'design') {
       setPreviewMode('edit')
     } else if (tab === 'publish' && project.isPublished) {
@@ -1061,9 +1075,9 @@ export const AIBuilderApp: React.FC = () => {
       : null
 
   return (
-    <div className="min-h-screen bg-[#f7f7f5] text-stone-900 flex flex-col font-sans pb-16 lg:pb-0">
+    <div className="min-h-screen bg-[#f5f4f0] text-stone-900 flex flex-col font-sans pb-16 lg:pb-0">
       <header className="bg-white/95 backdrop-blur-xs border-b border-stone-200 sticky top-0 z-30">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-stone-900 flex items-center justify-center text-white text-sm font-black tracking-tight">
               M
@@ -1073,12 +1087,25 @@ export const AIBuilderApp: React.FC = () => {
                 Makit Studio
               </span>
               <p className="text-[11px] text-stone-500 hidden sm:block">
-                Conversa o usa Manos Libres y toca cualquier bloque para ajustarlo en vivo
+                Edita directo tocando cualquier sección de tu web, ramifica versiones o usa el chat con voz
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowTreePanel((v) => !v)}
+              className={`hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition cursor-pointer ${
+                showTreePanel
+                  ? 'bg-stone-100 border-stone-300 text-stone-900'
+                  : 'bg-white border-stone-200 text-stone-600 hover:bg-stone-50'
+              }`}
+            >
+              <TreePine className="w-3.5 h-3.5" />
+              <span>{showTreePanel ? 'Ocultar árbol' : 'Ver árbol'}</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setShowKeyModal(true)}
@@ -1113,29 +1140,129 @@ export const AIBuilderApp: React.FC = () => {
         </div>
       )}
 
-      <main className="flex-1 max-w-7xl w-full mx-auto p-3.5 sm:p-5 space-y-4">
-        <TopVersionGraph
-          project={project}
-          activeSite={draftSite}
-          domainDisplay={fullDomain}
-          canUndo={canUndo}
-          canRedo={canRedo}
-          onUndo={handleUndo}
-          onRedo={handleRedo}
-          onSelectVersion={handleSelectVersion}
-          onForkFromCurrent={handleForkFromCurrent}
-          onToggleCompareMode={handleToggleCompareMode}
-          onDeleteBranch={handleDeleteBranch}
-        />
-
+      {/* MAIN STUDIO WORKSPACE: VERTICAL BRANCHING TREE (LEFT) + FULL-STAGE LIVE PREVIEW (CENTER) */}
+      <main className="flex-1 max-w-[1600px] w-full mx-auto p-3 sm:p-5">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          {showTreePanel && (
+            <div
+              className={`lg:col-span-3 ${
+                mobileTab === 'tree' ? 'block' : 'hidden lg:block'
+              }`}
+            >
+              <VerticalVersionTree
+                project={project}
+                canUndo={canUndo}
+                canRedo={canRedo}
+                onUndo={handleUndo}
+                onRedo={handleRedo}
+                onSelectVersion={handleSelectVersion}
+                onForkFromCurrent={handleForkFromCurrent}
+                onToggleCompareMode={handleToggleCompareMode}
+                onDeleteBranch={handleDeleteBranch}
+              />
+            </div>
+          )}
+
           <div
-            className={`lg:col-span-5 ${
-              mobileTab === 'companion' ? 'block' : 'hidden lg:block'
+            className={`${showTreePanel ? 'lg:col-span-9' : 'lg:col-span-12'} ${
+              mobileTab === 'preview' ? 'block' : 'hidden lg:block'
             }`}
           >
+            <RightLivePreview
+              activeBranchMeta={activeBranch}
+              activeBranchState={draftSite}
+              currentVersionSeq={currentVersionNode.seq}
+              compareMode={false}
+              compareLayout={compareLayout}
+              comparePair={comparePair}
+              fullDomain={fullDomain}
+              isPublished={project.isPublished}
+              deviceView={deviceView}
+              previewMode={previewMode}
+              selectedElement={selectedElement}
+              lastEditedTarget={lastEditedTarget}
+              lastEditedTick={lastEditedTick}
+              isAIBuilding={isAIBuilding}
+              onSetDeviceView={setDeviceView}
+              onTogglePreviewMode={setPreviewMode}
+              onSelectElement={handleSelectPreviewElement}
+              onOpenChatForElement={handleOpenChatForElement}
+              onDirectUpdate={handleDirectPreviewUpdate}
+              onCommitSiteVersion={commitSiteVersion}
+              onOpenStudioDrawer={(tab) => handleSwitchTab(tab)}
+              onAddBlankItemFromCanvas={handleAddBlankItemFromCanvas}
+              onDeleteItemFromCanvas={handleDeleteItemFromCanvas}
+              onToggleFeaturedItem={handleToggleFeaturedItem}
+              onAddOrShowSection={handleAddOrShowSection}
+              onSwitchBranch={handleSwitchBranch}
+              onOpenKeyModal={() => setShowKeyModal(true)}
+              onShowToast={showToast}
+            />
+          </div>
+        </div>
+      </main>
+
+      {/* FLOATING RIGHT-SIDE EXPANDABLE CHAT & VOICE POP-UP */}
+      <FloatingChatPopup
+        isOpen={isChatOpen}
+        onToggleOpen={() => setIsChatOpen((o) => !o)}
+        site={draftSite}
+        messages={activeBranch.messages}
+        selectedElement={selectedElement}
+        isPublished={project.isPublished}
+        branchCount={project.branches.length}
+        hasAIKey={hasAIKey}
+        aiBusyLabel={aiBusyLabel}
+        aiError={aiError}
+        focusChatTick={focusChatTick}
+        freeHands={{
+          isSupported: freeHands.isSupported,
+          isActive: freeHands.isActive,
+          status: freeHands.status,
+          liveTranscript: freeHands.liveTranscript,
+          silenceCountdownSec: freeHands.silenceCountdownSec,
+          errorMessage: freeHands.errorMessage,
+          speakFeedback: freeHands.speakFeedback,
+          onToggle: freeHands.toggleFreeHands,
+          onToggleSpeakFeedback: () =>
+            freeHands.setSpeakFeedback((v) => !v),
+          onFlushNow: freeHands.flushNow,
+          onClearBuffer: freeHands.clearBuffer,
+          onSpeakText: freeHands.speakShortConfirmation,
+          onStopSpeaking: freeHands.stopSpeaking
+        }}
+        onSetAIError={setAiError}
+        onOpenKeyModal={() => setShowKeyModal(true)}
+        onSendChatMessage={handleSendChatMessage}
+        onSelectElement={handleSelectPreviewElement}
+        onSelectVersion={handleSelectVersion}
+        onOpenDrawer={(tab) => handleSwitchTab(tab)}
+        onOpenCompare={() =>
+          setProject((prev) => ({ ...prev, compareMode: true }))
+        }
+        onShowToast={showToast}
+      />
+
+      {/* OPTIONAL STUDIO DRAWER POP-UP FOR CATALOG / STYLE / PUBLISH & QR */}
+      {studioDrawerTab && (
+        <div
+          className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
+          onClick={() => setStudioDrawerTab(null)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-2xl shadow-2xl relative animate-fadeIn bg-white"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setStudioDrawerTab(null)}
+              className="absolute top-3.5 right-3.5 z-10 p-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 cursor-pointer"
+              aria-label="Cerrar panel"
+            >
+              <X className="w-4 h-4" />
+            </button>
             <CenterWizardPanel
-              project={project}
+              project={{ ...project, activeTab: studioDrawerTab }}
               activeSite={draftSite}
               selectedElement={selectedElement}
               compareLayout={compareLayout}
@@ -1200,58 +1327,11 @@ export const AIBuilderApp: React.FC = () => {
               onShowToast={showToast}
             />
           </div>
-
-          <div
-            className={`lg:col-span-7 ${
-              mobileTab === 'preview' ? 'block' : 'hidden lg:block'
-            }`}
-          >
-            <RightLivePreview
-              activeBranchMeta={activeBranch}
-              activeBranchState={draftSite}
-              currentVersionSeq={currentVersionNode.seq}
-              compareMode={false}
-              compareLayout={compareLayout}
-              comparePair={comparePair}
-              fullDomain={fullDomain}
-              isPublished={project.isPublished}
-              deviceView={deviceView}
-              previewMode={previewMode}
-              selectedElement={selectedElement}
-              lastEditedTarget={lastEditedTarget}
-              lastEditedTick={lastEditedTick}
-              isAIBuilding={isAIBuilding}
-              onSetDeviceView={setDeviceView}
-              onTogglePreviewMode={setPreviewMode}
-              onSelectElement={handleSelectPreviewElement}
-              onOpenChatForElement={handleOpenChatForElement}
-              onDirectUpdate={handleDirectPreviewUpdate}
-              onAddBlankItemFromCanvas={handleAddBlankItemFromCanvas}
-              onDeleteItemFromCanvas={handleDeleteItemFromCanvas}
-              onToggleFeaturedItem={handleToggleFeaturedItem}
-              onAddOrShowSection={handleAddOrShowSection}
-              onSwitchBranch={handleSwitchBranch}
-              onOpenKeyModal={() => setShowKeyModal(true)}
-              onShowToast={showToast}
-            />
-          </div>
         </div>
-      </main>
+      )}
 
       {/* Mobile bottom switcher */}
-      <div className="fixed bottom-0 inset-x-0 z-40 lg:hidden bg-white border-t border-stone-200 px-4 py-2 flex gap-2 shadow-lg">
-        <button
-          type="button"
-          onClick={() => setMobileTab('companion')}
-          className={`flex-1 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-            mobileTab === 'companion'
-              ? 'bg-stone-900 text-white shadow-xs'
-              : 'bg-stone-100 text-stone-700'
-          }`}
-        >
-          <MessageSquare className="w-4 h-4" />
-          Acompañante
-        </button>
+      <div className="fixed bottom-0 inset-x-0 z-30 lg:hidden bg-white border-t border-stone-200 px-4 py-2 flex gap-2 shadow-lg">
         <button
           type="button"
           onClick={() => setMobileTab('preview')}
@@ -1264,10 +1344,22 @@ export const AIBuilderApp: React.FC = () => {
           <Eye className="w-4 h-4" />
           Vista previa
         </button>
+        <button
+          type="button"
+          onClick={() => setMobileTab('tree')}
+          className={`flex-1 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+            mobileTab === 'tree'
+              ? 'bg-stone-900 text-white shadow-xs'
+              : 'bg-stone-100 text-stone-700'
+          }`}
+        >
+          <TreePine className="w-4 h-4" />
+          Árbol de versiones
+        </button>
       </div>
 
       <footer className="bg-white border-t border-stone-200 py-2.5 px-6 text-center text-[11px] text-stone-500">
-        <p>Makit Studio · Edición directa, voz y línea de versiones</p>
+        <p>Makit Studio · Vista previa en vivo, árbol de versiones y chat con voz</p>
       </footer>
 
       <PrintCatalogModal

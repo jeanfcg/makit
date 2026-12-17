@@ -12,6 +12,7 @@ import {
 } from './types'
 import { CatalogIllustration } from './CatalogIllustration'
 import { OrderWhatsAppModal } from './OrderWhatsAppModal'
+import { CanvasElementPopover } from './CanvasElementPopover'
 import { computeSiteThemeTokens } from './SitePreviewCanvas'
 import {
   buildWhatsAppUrl,
@@ -25,21 +26,27 @@ import {
 } from '@/lib/geminiService'
 import {
   ArrowDown,
+  ArrowRight,
   ArrowUp,
   Check,
+  CheckCircle2,
+  CreditCard,
   EyeOff,
   GitBranch,
-  ImagePlus,
+  Globe,
   Loader2,
   Lock,
   MapPin,
   MessageCircle,
   MessageSquare,
   Monitor,
+  Palette,
   Pencil,
   Plus,
   ShieldCheck,
+  ShoppingBag,
   Smartphone,
+  Sparkles,
   Star,
   Trash2,
   Wand2
@@ -68,6 +75,16 @@ interface RightLivePreviewProps {
   onSelectElement: (el: SelectedElementKey | null) => void
   onOpenChatForElement: (el: SelectedElementKey) => void
   onDirectUpdate: (updates: Partial<BranchSiteState>, target?: SelectedElementKey) => void
+  onCommitSiteVersion: (
+    nextSite: BranchSiteState,
+    meta: {
+      label: string
+      summary?: string
+      source: 'ai-action' | 'manual'
+      target?: SelectedElementKey | 'wholePage'
+    }
+  ) => void
+  onOpenStudioDrawer?: (tab: 'catalog' | 'design' | 'publish') => void
   onAddBlankItemFromCanvas: () => void
   onDeleteItemFromCanvas: (itemId: string) => void
   onToggleFeaturedItem: (itemId: string) => void
@@ -104,6 +121,8 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
   onSelectElement,
   onOpenChatForElement,
   onDirectUpdate,
+  onCommitSiteVersion,
+  onOpenStudioDrawer,
   onAddBlankItemFromCanvas,
   onDeleteItemFromCanvas,
   onToggleFeaturedItem,
@@ -359,6 +378,7 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
       accentTextColor,
       promoTextColor,
       fontClass,
+      headingFontClass,
       radiusClass,
       spacingClass,
       titleSizeClass,
@@ -668,9 +688,7 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                         />
                       ) : (
                         <h1
-                          className={`font-black leading-tight ${titleSizeClass} ${
-                            d.fontStyle === 'display' ? 'uppercase' : ''
-                          }`}
+                          className={`${headingFontClass} font-bold ${titleSizeClass}`}
                           style={{ color: d.heroTextColor }}
                         >
                           {site.heroTitle}
@@ -822,28 +840,44 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                     </div>
                   </div>
 
-                  {/* Hero Cover Image (Split layout or if user uploaded a hero image) */}
+                  {/* Hero Cover Image or Editorial Storefront Card */}
                   {(isSplit || site.heroImageDataUrl) && !options.compactSplit && (
-                    <div className={isSplit ? 'col-span-5' : 'mt-4'}>
+                    <div className={isSplit ? 'col-span-5' : 'mt-5'}>
                       {site.heroImageDataUrl ? (
                         /* eslint-disable-next-line @next/next/no-img-element */
                         <img
                           src={site.heroImageDataUrl}
                           alt="Portada"
-                          className={`w-full h-44 object-cover ${radiusClass} border shadow-sm`}
+                          className={`w-full h-56 object-cover ${radiusClass} border shadow-md`}
                           style={{ borderColor: d.borderColor }}
                         />
-                      ) : options.interactiveEdit ? (
+                      ) : (
                         <div
-                          className={`w-full h-36 ${radiusClass} border-2 border-dashed flex flex-col items-center justify-center p-3 text-center opacity-75`}
-                          style={{ borderColor: d.heroTextColor }}
+                          style={{ backgroundColor: d.surfaceBg, borderColor: d.borderColor, color: d.textColor }}
+                          className={`${radiusClass} border p-5 shadow-sm space-y-3 text-left`}
                         >
-                          <ImagePlus className="w-6 h-6 mb-1" />
-                          <span className="text-[11px] font-bold">
-                            Foto de portada (súbela en el panel izquierdo)
-                          </span>
+                          <div className="flex items-center justify-between border-b pb-2.5" style={{ borderColor: d.borderColor }}>
+                            <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider" style={{ color: d.accentColor }}>
+                              <Sparkles className="w-3.5 h-3.5" /> Escaparate activo
+                            </span>
+                            <span className="text-[11px] font-semibold opacity-70">
+                              {site.items.length} {site.itemPlural}
+                            </span>
+                          </div>
+                          <div className="space-y-2">
+                            {(site.paymentMethods || []).slice(0, 3).map((pm) => (
+                              <div key={pm} className="flex items-center gap-2 text-xs font-medium">
+                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" style={{ color: d.accentColor }} />
+                                <span>Pagos con {pm}</span>
+                              </div>
+                            ))}
+                            <div className="flex items-center gap-2 text-xs opacity-75 pt-1">
+                              <ArrowRight className="w-3.5 h-3.5 shrink-0" style={{ color: d.accentColor }} />
+                              <span>Clic para subir tu foto de portada</span>
+                            </div>
+                          </div>
                         </div>
-                      ) : null}
+                      )}
                     </div>
                   )}
                 </div>
@@ -888,18 +922,29 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                       : 'grid-cols-1 sm:grid-cols-3'
                   }`}
                 >
-                  {site.highlights.map((hl) => (
+                  {site.highlights.map((hl, hlIdx) => (
                     <div
                       key={hl.id}
                       style={{
                         backgroundColor: d.surfaceBg,
                         borderColor: d.borderColor
                       }}
-                      className={`p-3 border ${radiusClass} flex items-start gap-2.5 text-left`}
+                      className={`p-3.5 border ${radiusClass} flex items-start gap-3 text-left`}
                     >
-                      <span className="text-lg leading-none shrink-0">{hl.emoji}</span>
+                      <div
+                        className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+                        style={{ backgroundColor: `${d.accentColor}16` }}
+                      >
+                        {hlIdx === 0 ? (
+                          <CheckCircle2 className="w-4 h-4" style={{ color: d.accentColor }} />
+                        ) : hlIdx === 1 ? (
+                          <CreditCard className="w-4 h-4" style={{ color: d.accentColor }} />
+                        ) : (
+                          <ShieldCheck className="w-4 h-4" style={{ color: d.accentColor }} />
+                        )}
+                      </div>
                       <div className="min-w-0">
-                        <div className="text-xs font-extrabold">{hl.title}</div>
+                        <div className="text-xs font-bold">{hl.title}</div>
                         <p
                           className="text-[11px] leading-snug mt-0.5"
                           style={{ color: d.mutedTextColor }}
@@ -1509,39 +1554,74 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
           </div>
 
           {!isSplitCompare && (
-            <div className="flex items-center bg-stone-100 rounded-lg p-0.5 border border-stone-200 text-[11px]">
-              <button
-                type="button"
-                onClick={() => onTogglePreviewMode('edit')}
-                className={`px-2.5 py-1 rounded-md font-semibold transition cursor-pointer ${
-                  previewMode === 'edit'
-                    ? 'bg-stone-900 text-white shadow-2xs'
-                    : 'text-stone-600 hover:text-stone-900'
-                }`}
-              >
-                Modo edición
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onTogglePreviewMode('customer')
-                  onSelectElement(null)
-                }}
-                className={`px-2.5 py-1 rounded-md font-semibold transition cursor-pointer ${
-                  previewMode === 'customer'
-                    ? 'bg-emerald-600 text-white shadow-2xs'
-                    : 'text-stone-600 hover:text-stone-900'
-                }`}
-              >
-                Vista cliente
-              </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {onOpenStudioDrawer && (
+                <div className="flex items-center gap-1 mr-1">
+                  <button
+                    type="button"
+                    onClick={() => onOpenStudioDrawer('catalog')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 text-[11px] font-semibold transition cursor-pointer"
+                  >
+                    <ShoppingBag className="w-3 h-3" />
+                    <span>Catálogo ({activeBranchState.items.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenStudioDrawer('design')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 text-[11px] font-semibold transition cursor-pointer"
+                  >
+                    <Palette className="w-3 h-3" />
+                    <span>Estilo</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenStudioDrawer('publish')}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition cursor-pointer ${
+                      isPublished
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-white border-stone-200 hover:bg-stone-50 text-stone-700'
+                    }`}
+                  >
+                    <Globe className="w-3 h-3" />
+                    <span>{isPublished ? 'En línea y QR' : 'Publicar y QR'}</span>
+                  </button>
+                </div>
+              )}
+
+              <div className="flex items-center bg-stone-100 rounded-lg p-0.5 border border-stone-200 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => onTogglePreviewMode('edit')}
+                  className={`px-2.5 py-1 rounded-md font-semibold transition cursor-pointer ${
+                    previewMode === 'edit'
+                      ? 'bg-stone-900 text-white shadow-2xs'
+                      : 'text-stone-600 hover:text-stone-900'
+                  }`}
+                >
+                  Edición directa
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onTogglePreviewMode('customer')
+                    onSelectElement(null)
+                  }}
+                  className={`px-2.5 py-1 rounded-md font-semibold transition cursor-pointer ${
+                    previewMode === 'customer'
+                      ? 'bg-emerald-600 text-white shadow-2xs'
+                      : 'text-stone-600 hover:text-stone-900'
+                  }`}
+                >
+                  Vista cliente
+                </button>
+              </div>
             </div>
           )}
         </div>
 
         {previewMode === 'edit' && !isSplitCompare && (
           <p className="text-[11px] text-stone-500">
-            Toca cualquier bloque para enfocarlo en la conversación o haz doble clic para editar su texto directo.
+            Haz clic en cualquier bloque del lienzo para abrir sus opciones de modificación al instante, o doble clic para escribir encima.
           </p>
         )}
 
@@ -1649,10 +1729,27 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
           )}
 
           {/* Browser Viewport Canvas */}
-          <div className="min-h-[500px] max-h-[660px] overflow-y-auto flex flex-col justify-between bg-white">
+          <div className="min-h-[580px] max-h-[calc(100vh-12rem)] overflow-y-auto flex flex-col justify-between bg-white">
             {renderSiteBody(activeBranchState, { interactiveEdit: isEditInteractive })}
           </div>
         </div>
+      )}
+
+      {/* Contextual Modification Pop-Up directly over the Live Preview */}
+      {isEditInteractive && selectedElement && !inlineEditingKey && (
+        <CanvasElementPopover
+          site={activeBranchState}
+          selectedElement={selectedElement}
+          onClose={() => onSelectElement(null)}
+          onDirectUpdate={onDirectUpdate}
+          onCommitSiteVersion={onCommitSiteVersion}
+          onAddBlankItemFromCanvas={onAddBlankItemFromCanvas}
+          onDeleteItemFromCanvas={onDeleteItemFromCanvas}
+          onToggleFeaturedItem={onToggleFeaturedItem}
+          onOpenChatForElement={onOpenChatForElement}
+          onOpenKeyModal={onOpenKeyModal}
+          onShowToast={onShowToast}
+        />
       )}
 
       {/* Helpful Contextual Bottom Strip */}

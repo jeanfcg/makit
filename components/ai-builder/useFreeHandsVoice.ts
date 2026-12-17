@@ -92,7 +92,7 @@ interface UseFreeHandsVoiceOptions {
 
 export function useFreeHandsVoice({
   isBusy,
-  silenceTimeoutMs = 7000,
+  silenceTimeoutMs = 3000,
   onFinalTranscript
 }: UseFreeHandsVoiceOptions) {
   const [isSupported, setIsSupported] = useState(false)

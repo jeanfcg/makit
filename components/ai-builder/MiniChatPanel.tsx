@@ -427,7 +427,7 @@ export const MiniChatPanel: React.FC<MiniChatPanelProps> = ({
                 </div>
               ) : (
                 <p className="text-[10px] text-stone-400">
-                  Te escucho sin prisa (espero ~7 s tras tu última pausa). Prueba: &ldquo;Selecciona la portada y hazla más llamativa&rdquo; o &ldquo;Regresa a la versión 2&rdquo;.
+                  Te escucho atento (envío tras ~3 s de pausa). Prueba: &ldquo;Selecciona la portada y hazla más llamativa&rdquo; o &ldquo;Regresa a la versión 2&rdquo;.
                 </p>
               )}
             </div>
@@ -442,9 +442,9 @@ export const MiniChatPanel: React.FC<MiniChatPanelProps> = ({
       </div>
 
       {/* Main Conversational Companion Area */}
-      <div className="flex-1 flex flex-col min-h-[300px] rounded-xl border border-stone-200 bg-white overflow-hidden">
+      <div className="flex-1 flex flex-col min-h-0 rounded-xl border border-stone-200 bg-white overflow-hidden">
         {/* Conversation Feed or Clean Onboarding Companion */}
-        <div className="flex-1 overflow-y-auto p-3.5 space-y-3 max-h-[380px]">
+        <div className="flex-1 overflow-y-auto p-3 space-y-3 min-h-0">
           {isFreshBlank ? (
             <div className="space-y-4 py-2">
               <div className="space-y-1.5">
