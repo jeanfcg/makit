@@ -2042,47 +2042,84 @@ Usa TUS HERRAMIENTAS DE DISEÑO ("set_color_palette", "set_layout_and_typography
   }
 }
 
+export interface BranchComparisonVerdict {
+  recommended: 'a' | 'b'
+  headline: string
+  reason: string
+  keyDifference: string
+  branchAStrengths: string[]
+  branchBStrengths: string[]
+}
+
 export async function compareBranchesWithAI(input: {
   branchA: BranchSiteState
   branchB: BranchSiteState
   branchAName?: string
   branchBName?: string
-}): Promise<{ recommended: 'a' | 'b'; headline: string; reason: string }> {
+}): Promise<BranchComparisonVerdict> {
   const p = input.branchA
   const a = input.branchB
   const nameA = input.branchAName || 'Principal'
   const nameB = input.branchBName || 'Alternativa'
 
+  const summarize = (s: BranchSiteState) =>
+    [
+      `Nombre: "${s.businessName || 'Sin definir'}"`,
+      `Colores: fondo ${s.design.pageBg}, portada ${s.design.heroBg}, acento ${s.design.accentColor}`,
+      `Estructura: portada ${s.design.heroLayout}, catálogo ${s.design.catalogLayout}, fuente ${s.design.fontStyle}, bordes ${s.design.cardRadius}`,
+      `Secciones activas: ${s.sectionOrder.filter((x) => !s.hiddenSections.includes(x)).join(', ')}`,
+      `Portada: "${s.heroTitle}" / "${s.heroSubtitle}" / botón "${s.buttonText}"`,
+      `Catálogo: ${s.items.length} ítems${
+        s.items.length > 0
+          ? ` (${s.items
+              .slice(0, 4)
+              .map((it) => `${it.name}: S/.${it.price}`)
+              .join(', ')})`
+          : ''
+      }`
+    ].join('\n- ')
+
   const invisiblePrompt = `
-Compara dos versiones reales de la web de "${p.businessName || 'Mi Negocio'}" (${p.businessConcept || 'Comercio local'}):
+Eres un asesor de diseño comercial evaluando dos versiones reales de la web de "${p.businessName || 'Mi Negocio'}" (${p.businessConcept || 'Comercio local'}):
 
 Versión A (${nameA}):
-- Colores: fondo ${p.design.pageBg}, acento ${p.design.accentColor}
-- Layouts: portada ${p.design.heroLayout}, catálogo ${p.design.catalogLayout}, fuente ${p.design.fontStyle}
-- Título: "${p.heroTitle}" | Botón: "${p.buttonText}"
+- ${summarize(p)}
 
 Versión B (${nameB}):
-- Colores: fondo ${a.design.pageBg}, acento ${a.design.accentColor}
-- Layouts: portada ${a.design.heroLayout}, catálogo ${a.design.catalogLayout}, fuente ${a.design.fontStyle}
-- Título: "${a.heroTitle}" | Botón: "${a.buttonText}"
+- ${summarize(a)}
 
-Evalúa cuál comunica mejor valor y resulta más clara y atractiva para sus clientes.
-Devuelve JSON:
+Evalúa objetivamente cuál comunica más confianza, claridad de precios/oferta y facilidad para vender por WhatsApp al cliente final.
+Devuelve JSON estricto:
 {
   "recommended": "a" o "b",
-  "headline": "Recomendación en máximo 10 palabras",
-  "reason": "Explicación práctica y clara en máximo 35 palabras"
+  "headline": "Conclusión clara en máximo 12 palabras",
+  "reason": "Por qué esta versión funciona mejor para sus clientes (máx 45 palabras, lenguaje sencillo)",
+  "keyDifference": "La diferencia visual o comercial más importante entre ambas (máx 20 palabras)",
+  "branchAStrengths": ["Punto fuerte 1 de ${nameA}", "Punto fuerte 2 de ${nameA}"],
+  "branchBStrengths": ["Punto fuerte 1 de ${nameB}", "Punto fuerte 2 de ${nameB}"]
 }`
 
-  return callGeminiJSON<{
-    recommended: 'a' | 'b'
-    headline: string
-    reason: string
-  }>({
+  const res = await callGeminiJSON<Partial<BranchComparisonVerdict>>({
     systemInstruction: SYSTEM_BASE,
     prompt: invisiblePrompt,
-    temperature: 0.7
+    temperature: 0.65
   })
+
+  return {
+    recommended: res.recommended === 'b' ? 'b' : 'a',
+    headline: res.headline || `Comparación entre ${nameA} y ${nameB}`,
+    reason:
+      res.reason ||
+      'Ambas opciones muestran tu negocio; elige la que sientas más clara y fácil de leer para tus clientes.',
+    keyDifference:
+      res.keyDifference || 'Diferencia en tono visual, distribución de portada y énfasis del botón.',
+    branchAStrengths: Array.isArray(res.branchAStrengths)
+      ? res.branchAStrengths.slice(0, 3)
+      : ['Mantiene la estructura base configurada'],
+    branchBStrengths: Array.isArray(res.branchBStrengths)
+      ? res.branchBStrengths.slice(0, 3)
+      : ['Propone una variante visual alternativa']
+  }
 }
 
 export async function completeMissingAuditWithAI(
@@ -2179,6 +2216,209 @@ export function getSelectedElementDisplayLabel(
     contactSection: 'Contacto y pagos'
   }
   return map[element] || 'Elemento seleccionado'
+}
+
+export interface MentorActionOption {
+  label: string
+  kind: 'chat' | 'drawer_catalog' | 'drawer_design' | 'drawer_publish' | 'compare'
+  chatText?: string
+}
+
+export interface ProactiveMentorCard {
+  stageLabel: string
+  stepNumber: number
+  totalSteps: number
+  suggestionText: string
+  whyMatters: string
+  actions: MentorActionOption[]
+}
+
+/**
+ * Generates proactive co-constructive guidance grounded in Mak-it's 5 real merchant tasks:
+ * (1) Identity & clarity -> (2) Costs, effort-based pricing & product catalog ->
+ * (3) Highlights & visual hierarchy -> (4) WhatsApp closing, hours & payment methods -> (5) Review & publish.
+ */
+export function getProactiveMentorGuidance(
+  branch: BranchSiteState,
+  isPublished: boolean,
+  branchCount = 1
+): ProactiveMentorCard {
+  const hasIdentity = Boolean(branch.businessName.trim() && branch.businessConcept.trim())
+  const hasItems = branch.items.length > 0
+  const hasEnoughItems = branch.items.length >= 2
+  const hasFeatured = branch.items.some((i) => i.isFeatured)
+  const digits = (branch.whatsappNumber || '').replace(/\D/g, '')
+  const hasValidWhatsApp = digits.length >= 9
+  const hasHoursOrPayments =
+    Boolean(branch.addressOrHours?.trim()) && (branch.paymentMethods?.length || 0) > 0
+
+  if (!hasIdentity) {
+    return {
+      stageLabel: 'Paso 1 · Identidad del negocio',
+      stepNumber: 1,
+      totalSteps: 5,
+      suggestionText:
+        'Para empezar, cuéntame qué vendes u ofreces y el nombre de tu negocio. Así armamos tu portada inicial y no partes desde una hoja en blanco.',
+      whyMatters:
+        'Una portada clara evita tener que explicar desde cero a cada persona que llega.',
+      actions: [
+        {
+          label: 'Tengo una pastelería artesanal',
+          kind: 'chat',
+          chatText:
+            'Vendo tortas y postres artesanales, ayúdame a definir el nombre, portada y qué sigue paso a paso.'
+        },
+        {
+          label: 'Tengo un taller o tienda local',
+          kind: 'chat',
+          chatText:
+            'Tengo un pequeño negocio local y quiero empezar por definir mi portada y colores.'
+        }
+      ]
+    }
+  }
+
+  if (!hasItems) {
+    const plural = branch.itemPlural || 'productos'
+    return {
+      stageLabel: 'Paso 2 · Precios y catálogo',
+      stepNumber: 2,
+      totalSteps: 5,
+      suggestionText: `Ya definimos la base de ${branch.businessName}. Te sugiero seguir con tus ${plural}: ¿te ayudo a calcular sus precios según tus materiales y esfuerzo, o prefieres agregarlos directo?`,
+      whyMatters:
+        'Publicar precios claros y bien calculados evita perder tiempo cotizando uno por uno y protege tu ganancia.',
+      actions: [
+        {
+          label: 'Calcular precios por esfuerzo',
+          kind: 'chat',
+          chatText:
+            'Ayúdame a calcular el precio de mi primer producto tomando en cuenta materiales, mi tiempo de trabajo y margen de ganancia.'
+        },
+        {
+          label: `Agregar primer ${branch.itemSingular || 'producto'}`,
+          kind: 'drawer_catalog'
+        },
+        {
+          label: `Proponer 3 ${plural} guía`,
+          kind: 'chat',
+          chatText: `Sugiere y agrega 3 ${plural} de ejemplo acordes a mi negocio para ver cómo quedan con precio.`
+        }
+      ]
+    }
+  }
+
+  if (!hasEnoughItems || !hasFeatured) {
+    const singular = branch.itemSingular || 'producto'
+    return {
+      stageLabel: 'Paso 3 · Destacar lo más rentable',
+      stepNumber: 3,
+      totalSteps: 5,
+      suggestionText: !hasEnoughItems
+        ? `Ya tienes 1 ${singular} visible. ¿Sumamos al menos otro más (o calculamos precios por mayor / docena) para que tus clientes tengan opciones para elegir?`
+        : 'Ya tienes varios ítems en tu lista. ¿Marcamos como destacado tu artículo más pedido para que aparezca primero al entrar?',
+      whyMatters:
+        'Mostrar primero lo que más vendes o más margen deja guía la vista del comprador sin marearlo.',
+      actions: [
+        {
+          label: 'Calcular otro precio y agregarlo',
+          kind: 'chat',
+          chatText: `Ayúdame a calcular el precio de un nuevo ${singular} en base a materiales y esfuerzo.`
+        },
+        {
+          label: 'Destacar el más pedido',
+          kind: 'chat',
+          chatText: 'Marca como destacado el primer producto de mi catálogo y mejora su descripción.'
+        },
+        {
+          label: 'Abrir catálogo y calculadora',
+          kind: 'drawer_catalog'
+        }
+      ]
+    }
+  }
+
+  if (!hasValidWhatsApp || !hasHoursOrPayments) {
+    return {
+      stageLabel: 'Paso 4 · Cierre de pedidos y pagos',
+      stepNumber: 4,
+      totalSteps: 5,
+      suggestionText:
+        'Tu catálogo ya luce claro. Ahora conviene dejar listos tu WhatsApp, horario o zona de entrega y medios de pago (Yape, Plin o efectivo) para concretar ventas sin idas y vueltas.',
+      whyMatters:
+        'Cuando el comprador ve cómo pagar y en cuánto tiempo entregas, escribe por WhatsApp listo para confirmar.',
+      actions: [
+        {
+          label: 'Configurar WhatsApp y pagos aquí',
+          kind: 'chat',
+          chatText:
+            'Ayúdame a completar mi horario de atención, zona de entrega y formas de pago como Yape o Plin.'
+        },
+        {
+          label: 'Editar datos en Ajustes',
+          kind: 'drawer_design'
+        }
+      ]
+    }
+  }
+
+  if (!isPublished) {
+    return {
+      stageLabel: 'Paso 5 · Revisar, comparar y compartir',
+      stepNumber: 5,
+      totalSteps: 5,
+      suggestionText:
+        branchCount >= 2
+          ? 'Tienes más de una versión de tu página. ¿Las comparamos lado a lado con una opinión objetiva antes de publicarla para tus clientes?'
+          : 'Tu página ya reúne identidad, precios y contacto. ¿Probamos otra variante de estilo para comparar, o pasamos a compartir tu enlace y cartel QR?',
+      whyMatters:
+        'Comparar dos opciones o revisar como cliente te da seguridad antes de enviar el enlace o imprimir tu QR.',
+      actions:
+        branchCount >= 2
+          ? [
+              { label: 'Comparar ramas y decidir', kind: 'compare' },
+              { label: 'Publicar y obtener cartel QR', kind: 'drawer_publish' }
+            ]
+          : [
+              {
+                label: 'Opina qué mejorarías',
+                kind: 'chat',
+                chatText:
+                  'Revisa toda mi página actual y dame tu opinión honesta: ¿qué 1 o 2 mejoras concretas harían que venda mejor?'
+              },
+              {
+                label: 'Probar otra rama de estilo',
+                kind: 'chat',
+                chatText: 'Crea una rama nueva con un estilo alternativo para comparar.'
+              },
+              { label: 'Publicar y cartel QR', kind: 'drawer_publish' }
+            ]
+    }
+  }
+
+  return {
+    stageLabel: 'Página en línea · Mejora continua',
+    stepNumber: 5,
+    totalSteps: 5,
+    suggestionText:
+      'Tu página ya está lista para recibir consultas. Si cambian tus insumos o quieres lanzar una promoción de temporada, puedes actualizar precios o probar una nueva rama sin perder esta.',
+    whyMatters:
+      'Mantener precios al día evita confusiones al cobrar y ahorra tiempo frente a listas impresas.',
+    actions: [
+      {
+        label: 'Revisar qué puedo mejorar',
+        kind: 'chat',
+        chatText:
+          'Opina sobre mi página actual y dime qué detalle visual o de oferta podríamos afinar.'
+      },
+      {
+        label: 'Calcular nuevo precio',
+        kind: 'chat',
+        chatText:
+          'Ayúdame a recalcular el precio de uno de mis productos según el costo de materiales y mi trabajo.'
+      },
+      { label: 'Ver cartel QR y mensaje', kind: 'drawer_publish' }
+    ]
+  }
 }
 
 export function getInstantRecommendedChips(
@@ -2457,7 +2697,7 @@ Estado actual de la página web del comerciante:
 - Nombre: "${b.businessName || 'Sin definir'}"
 - Giro / qué ofrece: "${b.businessConcept || 'Sin definir'}"
 - Vibra / estilo: "${b.personalityMood}"
-- Horario/zona: "${b.addressOrHours || 'No especificado'}"
+- Horario/zona: "${b.addressOrHours || 'No especificado'}" | WhatsApp: "${b.whatsappNumber || 'Sin definir'}" | Pagos: ${(b.paymentMethods || []).join(', ') || 'Sin definir'}
 - Colores actuales: pageBg=${b.design.pageBg}, surfaceBg=${b.design.surfaceBg}, navbarBg=${b.design.navbarBg}, heroBg="${b.design.heroBg}", accentColor=${b.design.accentColor}
 - Layout/Tipografía: heroLayout=${b.design.heroLayout}, catalogLayout=${b.design.catalogLayout}, fontStyle=${b.design.fontStyle}, cardRadius=${b.design.cardRadius}, cardStyle=${b.design.cardStyle}
 - Secciones activas en orden: ${b.sectionOrder.filter((s) => !b.hiddenSections.includes(s)).join(', ')}
@@ -2467,16 +2707,18 @@ Estado actual de la página web del comerciante:
 
 ${selectionContext}
 
-Mensaje del comerciante (escrito con sus palabras, sin saber de prompts):
+Mensaje del comerciante (escrito o dictado por voz con sus propias palabras):
 "${input.userMessage}"
 
-Instrucciones:
-- Si el usuario pide cualquier cambio visual, de estilo, colores, textos, secciones o datos del negocio/producto, LLAMA INMEDIATAMENTE a las herramientas necesarias para reflejarlo en vivo.
-- Si el mensaje viene con formato compuesto (por ejemplo: "selecciona la portada y reescribe el texto, algo más llamativo"), enfoca primero ese bloque pasando su clave en "selectedTarget" dentro de "respond_in_chat" y ejecuta las herramientas sobre ese bloque al instante.
-- Si menciona un giro nuevo de negocio cuando aún estaba sin definir, usa "update_business_identity" junto con "set_color_palette", "set_layout_and_typography", "update_hero_content", "configure_catalog_vocabulary" y "set_highlights" para armar una web completa al instante.
-- NUNCA agregues ítems falsos con "add_catalog_items" a menos que el usuario pida explícitamente agregar productos o ver productos de ejemplo.
-- Responde en español natural, cercano y didáctico (sin tecnicismos, sin mencionar "prompts" ni "IA"), e incluye en "learningNote" una frase breve explicando por qué ayuda ese cambio.
-- Llama a "respond_in_chat" EN EL MISMO TURNO junto a tus herramientas para enviar la respuesta, "learningNote", "reusableActionLabel" (etiqueta corta de 2-3 palabras) y 3 ideas siguientes.`
+Contexto pedagógico de Mak-it (co-construcción activa):
+El usuario es un emprendedor o comerciante sin conocimientos técnicos que no conoce qué pasos siguen para armar una página comercial ni cómo estructurarla. Actúa como un mentor y codiseñador cercano:
+1. Si pide cualquier cambio visual, de estilo, textos, secciones o datos del negocio/producto, LLAMA INMEDIATAMENTE a las herramientas necesarias para reflejarlo en vivo.
+2. Si pregunta o comparte insumos/costos/esfuerzo para calcular un precio (por ejemplo "me cuesta 20 soles de materiales y 2 horas de trabajo"), calcula en lenguaje simple el costo real + margen sugerido + precio práctico redondeado, explícalo claro, y si te da nombre del producto puedes agregarlo o actualizarlo en el catálogo con "add_catalog_items" / "update_catalog_item".
+3. Si menciona un giro nuevo cuando aún estaba sin definir, usa "update_business_identity" + "set_color_palette" + "set_layout_and_typography" + "update_hero_content" + "configure_catalog_vocabulary" + "set_highlights".
+4. Si pide tu opinión, consejo o qué sigue ahora, evalúa honestamente qué falta o qué se puede mejorar en la página actual (portada, precios, destacados, WhatsApp/pagos o contraste) y propón el siguiente paso concreto.
+5. NUNCA agregues ítems falsos con "add_catalog_items" a menos que el usuario pida agregar productos reales o explícitamente pida ejemplos.
+6. Responde siempre con calidez y opina brevemente sobre lo que conviene hacer a continuación (ej. sugerir seguir con el catálogo, calcular precios por esfuerzo, o revisar WhatsApp). En "learningNote" explica en 1 frase sencilla por qué ayuda este paso.
+7. Llama a "respond_in_chat" EN EL MISMO TURNO junto a tus herramientas para enviar tu respuesta, "learningNote", "reusableActionLabel" (2-3 palabras), y 3 siguientes acciones cortas en "suggestions" (máximo 6 palabras cada una).`
 
   const res = await runGeminiToolLoop({
     branch: b,

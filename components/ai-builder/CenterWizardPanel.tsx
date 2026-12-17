@@ -31,7 +31,6 @@ import {
 import {
   GeminiNotConfiguredError,
   analyzeProductImageWithAI,
-  compareBranchesWithAI,
   completeMissingAuditWithAI,
   generateAlternativeBranchWithAI,
   generateElementSuggestionsWithAI,
@@ -49,7 +48,6 @@ import {
   ArrowUp,
   Camera,
   CheckCircle2,
-  Columns2,
   Copy,
   GitBranch,
   Globe,
@@ -179,11 +177,6 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
   const [catalogAISuggestions, setCatalogAISuggestions] = useState<
     { name: string; price: number; description: string; category: string; emoji: string }[]
   >([])
-  const [compareVerdict, setCompareVerdict] = useState<{
-    recommended: 'a' | 'b'
-    headline: string
-    reason: string
-  } | null>(null)
   const [aiLaunchMessage, setAiLaunchMessage] = useState<string | null>(null)
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
@@ -361,30 +354,10 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
           principalBranch: activeSite,
           direction
         })
-        setCompareVerdict(null)
         onForkWithAISite(alt.branch, alt.reason)
       },
       true
     )
-  }
-
-  const handleCompareBranchesWithAI = () => {
-    const branchA = project.branches.find((b) => b.id === compareBranchIds[0])
-    const branchB = project.branches.find((b) => b.id === compareBranchIds[1])
-    if (!branchA || !branchB) return
-    const siteA = project.versions[branchA.headVersionId]?.snapshot
-    const siteB = project.versions[branchB.headVersionId]?.snapshot
-    if (!siteA || !siteB) return
-
-    runAIAction('Analizando ambas versiones...', async () => {
-      const verdict = await compareBranchesWithAI({
-        branchA: siteA,
-        branchB: siteB,
-        branchAName: branchA.name,
-        branchBName: branchB.name
-      })
-      setCompareVerdict(verdict)
-    })
   }
 
   const handleAutoCompleteAudit = () => {
@@ -488,13 +461,6 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
   const domainPe = `${slugBase}.pe`
   const domainFree = `${slugBase}.mak-it.app`
   const d = activeSite.design
-
-  const branchA =
-    project.branches.find((b) => b.id === compareBranchIds[0]) || project.branches[0]
-  const branchB =
-    project.branches.find((b) => b.id === compareBranchIds[1]) ||
-    project.branches[1] ||
-    project.branches[0]
 
   const renderDockedQuickChat = () => (
     <form
@@ -607,155 +573,14 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
           </div>
         )}
 
-        {/* ============================================================
-            COMPARE MODE (SIDE-BY-SIDE BRANCHES IN VERSION TREE)
-           ============================================================ */}
-        {project.compareMode ? (
-          <div className="space-y-4 animate-fadeIn">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h1 className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight flex items-center gap-1.5">
-                  <Columns2 className="w-4 h-4 text-violet-600" />
-                  Comparar ramas de tu web
-                </h1>
-                <p className="text-xs text-slate-500">
-                  Elige dos ramas de tu línea de versiones para compararlas en vivo.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onSetCompareMode(false)}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                Volver a editar
-              </button>
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs">
-                <button
-                  type="button"
-                  onClick={() => onSetCompareLayout('split')}
-                  className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
-                    compareLayout === 'split'
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-slate-500'
-                  }`}
-                >
-                  Lado a Lado
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onSetCompareLayout('single')}
-                  className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
-                    compareLayout === 'single'
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-slate-500'
-                  }`}
-                >
-                  Vista única
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {[0, 1].map((slot) => {
-                const currentBranchObj = slot === 0 ? branchA : branchB
-                const headSnap =
-                  project.versions[currentBranchObj.headVersionId]?.snapshot || activeSite
-                const isActive = project.activeBranchId === currentBranchObj.id
-                return (
-                  <div
-                    key={slot}
-                    className={`p-3 rounded-2xl border-2 space-y-2 ${
-                      isActive
-                        ? 'border-violet-600 bg-violet-50/40'
-                        : 'border-slate-200 bg-white'
-                    }`}
-                  >
-                    <select
-                      value={currentBranchObj.id}
-                      onChange={(e) => {
-                        const nextIds: [string, string] =
-                          slot === 0
-                            ? [e.target.value, branchB.id]
-                            : [branchA.id, e.target.value]
-                        onSetCompareBranchIds(nextIds)
-                        setCompareVerdict(null)
-                      }}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-extrabold text-slate-900"
-                    >
-                      {project.branches.map((br) => (
-                        <option key={br.id} value={br.id}>
-                          {br.name} (v{project.versions[br.headVersionId]?.seq ?? 1})
-                        </option>
-                      ))}
-                    </select>
-                    <p className="text-xs font-bold text-slate-800 line-clamp-2">
-                      &ldquo;{headSnap.heroTitle}&rdquo;
-                    </p>
-                    <div className="flex items-center justify-between gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => onSwitchBranch(currentBranchObj.id)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
-                          isActive
-                            ? 'bg-violet-600 text-white'
-                            : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
-                        }`}
-                      >
-                        {isActive ? '✓ Activa' : 'Activar esta'}
-                      </button>
-                      {currentBranchObj.id !== 'main' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onPromoteBranchToMain(currentBranchObj.id)
-                            onSetCompareMode(false)
-                          }}
-                          className="text-[11px] font-extrabold text-orange-700 hover:underline cursor-pointer"
-                        >
-                          Adoptar en Principal
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-
-            <button
-              type="button"
-              disabled={Boolean(aiBusyLabel) || branchA.id === branchB.id}
-              onClick={handleCompareBranchesWithAI}
-              className="w-full py-2.5 px-4 rounded-xl bg-violet-50 hover:bg-violet-100 disabled:opacity-50 border border-violet-200 text-violet-900 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Sparkles className="w-4 h-4 text-violet-600" />
-              ¿Cuál versión conviene más?
-            </button>
-
-            {compareVerdict && (
-              <div className="p-3.5 rounded-xl border border-violet-300 bg-violet-50/80 space-y-1 animate-fadeIn">
-                <div className="text-xs font-extrabold text-violet-950">
-                  ✨ {compareVerdict.headline}
-                </div>
-                <p className="text-xs text-violet-900">{compareVerdict.reason}</p>
-              </div>
-            )}
-          </div>
-        ) : null}
-
-        {/* ============================================================
-            TAB 1: CHAT IA + SELECCIÓN CONTEXTUAL + BASE GUIADA
-           ============================================================ */}
-        {!project.compareMode && project.activeTab === 'chat' && (
+        {project.activeTab === 'chat' && (
           <div className="flex-1">
             <MiniChatPanel
               site={activeSite}
               messages={activeBranch.messages}
               selectedElement={selectedElement}
               isPublished={project.isPublished}
+              branchCount={project.branches.length}
               hasAIKey={hasAIKey}
               aiBusyLabel={aiBusyLabel}
               focusChatTick={focusChatTick}
@@ -765,6 +590,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
               onSelectElement={onSelectElement}
               onSelectVersion={onSelectVersion}
               onOpenDrawer={(tab) => onSwitchTab(tab)}
+              onOpenCompare={() => onSetCompareMode(true)}
               onShowToast={onShowToast}
               onSetAIError={onSetAIError}
             />

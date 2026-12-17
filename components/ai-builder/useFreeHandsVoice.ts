@@ -56,17 +56,20 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
 
 interface UseFreeHandsVoiceOptions {
   isBusy: boolean
+  silenceTimeoutMs?: number
   onFinalTranscript: (text: string) => void | Promise<void>
 }
 
 export function useFreeHandsVoice({
   isBusy,
+  silenceTimeoutMs = 7000,
   onFinalTranscript
 }: UseFreeHandsVoiceOptions) {
   const [isSupported, setIsSupported] = useState(false)
   const [isActive, setIsActive] = useState(false)
   const [status, setStatus] = useState<VoiceStatus>('idle')
   const [liveTranscript, setLiveTranscript] = useState('')
+  const [silenceCountdownSec, setSilenceCountdownSec] = useState<number | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [speakFeedback, setSpeakFeedback] = useState(false)
 
@@ -76,6 +79,13 @@ export function useFreeHandsVoice({
   const isSpeakingRef = useRef(false)
   const onCommandRef = useRef(onFinalTranscript)
   const restartTimerRef = useRef<number | null>(null)
+
+  // Multi-clause speech buffer so natural human pauses (<7s) don't fragment commands
+  const pendingFinalChunksRef = useRef<string[]>([])
+  const latestInterimRef = useRef<string>('')
+  const silenceTimerRef = useRef<number | null>(null)
+  const countdownIntervalRef = useRef<number | null>(null)
+  const flushDeadlineRef = useRef<number>(0)
 
   useEffect(() => {
     setIsSupported(Boolean(getSpeechRecognitionCtor()))
@@ -102,6 +112,79 @@ export function useFreeHandsVoice({
       restartTimerRef.current = null
     }
   }
+
+  const clearSilenceTimers = useCallback(() => {
+    if (typeof window === 'undefined') return
+    if (silenceTimerRef.current !== null) {
+      window.clearTimeout(silenceTimerRef.current)
+      silenceTimerRef.current = null
+    }
+    if (countdownIntervalRef.current !== null) {
+      window.clearInterval(countdownIntervalRef.current)
+      countdownIntervalRef.current = null
+    }
+    setSilenceCountdownSec(null)
+  }, [])
+
+  const resetBufferedSpeech = useCallback(() => {
+    clearSilenceTimers()
+    pendingFinalChunksRef.current = []
+    latestInterimRef.current = ''
+    setLiveTranscript('')
+  }, [clearSilenceTimers])
+
+  const flushBufferedTranscript = useCallback(() => {
+    clearSilenceTimers()
+    const combined = [
+      ...pendingFinalChunksRef.current,
+      latestInterimRef.current
+    ]
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+
+    pendingFinalChunksRef.current = []
+    latestInterimRef.current = ''
+
+    if (combined.length < 2 || isBusyRef.current) {
+      if (!isBusyRef.current) {
+        setLiveTranscript('')
+      }
+      return
+    }
+
+    setLiveTranscript(combined)
+    setStatus('processing')
+    void Promise.resolve(onCommandRef.current(combined)).finally(() => {
+      if (typeof window !== 'undefined') {
+        window.setTimeout(() => {
+          if (pendingFinalChunksRef.current.length === 0 && !latestInterimRef.current) {
+            setLiveTranscript('')
+          }
+        }, 1200)
+      }
+    })
+  }, [clearSilenceTimers])
+
+  const scheduleSilenceFlush = useCallback(() => {
+    if (typeof window === 'undefined') return
+    clearSilenceTimers()
+    flushDeadlineRef.current = Date.now() + silenceTimeoutMs
+    setSilenceCountdownSec(Math.ceil(silenceTimeoutMs / 1000))
+
+    countdownIntervalRef.current = window.setInterval(() => {
+      const remaining = flushDeadlineRef.current - Date.now()
+      if (remaining <= 0) {
+        setSilenceCountdownSec(null)
+      } else {
+        setSilenceCountdownSec(Math.ceil(remaining / 1000))
+      }
+    }, 450)
+
+    silenceTimerRef.current = window.setTimeout(() => {
+      flushBufferedTranscript()
+    }, silenceTimeoutMs)
+  }, [clearSilenceTimers, flushBufferedTranscript, silenceTimeoutMs])
 
   const stopRecognitionInstance = useCallback(() => {
     clearRestartTimer()
@@ -143,7 +226,7 @@ export function useFreeHandsVoice({
     }
 
     rec.onresult = (event: SpeechRecognitionEventLike) => {
-      if (isSpeakingRef.current) return
+      if (isSpeakingRef.current || isBusyRef.current) return
 
       let interim = ''
       let finalChunk = ''
@@ -158,19 +241,26 @@ export function useFreeHandsVoice({
         }
       }
 
-      if (interim.trim()) {
-        setLiveTranscript(interim.trim())
-      }
+      const cleanedFinal = finalChunk.trim()
+      const cleanedInterim = interim.trim()
 
-      const cleaned = finalChunk.trim()
-      if (cleaned.length >= 2 && !isBusyRef.current) {
-        setLiveTranscript(cleaned)
-        setStatus('processing')
-        void Promise.resolve(onCommandRef.current(cleaned)).finally(() => {
-          window.setTimeout(() => {
-            setLiveTranscript('')
-          }, 1200)
-        })
+      if (cleanedFinal) {
+        pendingFinalChunksRef.current.push(cleanedFinal)
+      }
+      latestInterimRef.current = cleanedInterim
+
+      const fullPreview = [
+        ...pendingFinalChunksRef.current,
+        cleanedInterim
+      ]
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+
+      if (fullPreview) {
+        setLiveTranscript(fullPreview)
+        // Reset the 7-second pause countdown every time the speaker continues
+        scheduleSilenceFlush()
       }
     }
 
@@ -183,6 +273,7 @@ export function useFreeHandsVoice({
         setIsActive(false)
         setStatus('error')
         setErrorMessage('Permite el acceso al micrófono en tu navegador para usar Manos Libres.')
+        resetBufferedSpeech()
         stopRecognitionInstance()
         return
       }
@@ -194,17 +285,17 @@ export function useFreeHandsVoice({
       if (!isActiveRef.current || isSpeakingRef.current) {
         if (!isActiveRef.current) {
           setStatus('idle')
-          setLiveTranscript('')
+          resetBufferedSpeech()
         }
         return
       }
-      // Automatically keep Manos Libres listening between utterances
+      // Reconnect smoothly between browser utterances while keeping the 7s buffer intact
       clearRestartTimer()
       restartTimerRef.current = window.setTimeout(() => {
         if (isActiveRef.current && !isSpeakingRef.current) {
           startRecognitionLoop()
         }
-      }, 280)
+      }, 250)
     }
 
     recognitionRef.current = rec
@@ -214,26 +305,27 @@ export function useFreeHandsVoice({
       setErrorMessage('No se pudo iniciar el micrófono. Intenta nuevamente.')
       setStatus('error')
     }
-  }, [stopRecognitionInstance])
+  }, [resetBufferedSpeech, scheduleSilenceFlush, stopRecognitionInstance])
 
   const startFreeHands = useCallback(() => {
     setErrorMessage(null)
+    resetBufferedSpeech()
     isActiveRef.current = true
     setIsActive(true)
     setStatus('listening')
     startRecognitionLoop()
-  }, [startRecognitionLoop])
+  }, [resetBufferedSpeech, startRecognitionLoop])
 
   const stopFreeHands = useCallback(() => {
     isActiveRef.current = false
     setIsActive(false)
     setStatus('idle')
-    setLiveTranscript('')
+    resetBufferedSpeech()
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel()
     }
     stopRecognitionInstance()
-  }, [stopRecognitionInstance])
+  }, [resetBufferedSpeech, stopRecognitionInstance])
 
   const toggleFreeHands = useCallback(() => {
     if (isActiveRef.current) {
@@ -243,10 +335,6 @@ export function useFreeHandsVoice({
     }
   }, [startFreeHands, stopFreeHands])
 
-  /**
-   * Speaks short confirmation if spoken feedback is toggled on, pausing recognition
-   * during playback so the microphone never picks up its own voice output.
-   */
   const speakShortConfirmation = useCallback(
     (text: string) => {
       if (!speakFeedback || typeof window === 'undefined' || !('speechSynthesis' in window)) {
@@ -286,24 +374,28 @@ export function useFreeHandsVoice({
   useEffect(() => {
     return () => {
       isActiveRef.current = false
+      resetBufferedSpeech()
       stopRecognitionInstance()
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel()
       }
     }
-  }, [stopRecognitionInstance])
+  }, [resetBufferedSpeech, stopRecognitionInstance])
 
   return {
     isSupported,
     isActive,
     status,
     liveTranscript,
+    silenceCountdownSec,
     errorMessage,
     speakFeedback,
     setSpeakFeedback,
     startFreeHands,
     stopFreeHands,
     toggleFreeHands,
+    flushNow: flushBufferedTranscript,
+    clearBuffer: resetBufferedSpeech,
     speakShortConfirmation
   }
 }

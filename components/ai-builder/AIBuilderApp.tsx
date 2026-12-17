@@ -48,6 +48,7 @@ import { CenterWizardPanel } from './CenterWizardPanel'
 import { RightLivePreview } from './RightLivePreview'
 import { PrintCatalogModal } from './PrintCatalogModal'
 import { GeminiKeyModal } from './GeminiKeyModal'
+import { CompareBranchesModal } from './CompareBranchesModal'
 import { Eye, KeyRound, MessageSquare, RotateCcw } from 'lucide-react'
 
 const STORAGE_KEY_V5 = 'makit_project_state_v5'
@@ -1147,11 +1148,14 @@ export const AIBuilderApp: React.FC = () => {
                 isActive: freeHands.isActive,
                 status: freeHands.status,
                 liveTranscript: freeHands.liveTranscript,
+                silenceCountdownSec: freeHands.silenceCountdownSec,
                 errorMessage: freeHands.errorMessage,
                 speakFeedback: freeHands.speakFeedback,
                 onToggle: freeHands.toggleFreeHands,
                 onToggleSpeakFeedback: () =>
-                  freeHands.setSpeakFeedback((v) => !v)
+                  freeHands.setSpeakFeedback((v) => !v),
+                onFlushNow: freeHands.flushNow,
+                onClearBuffer: freeHands.clearBuffer
               }}
               onSetAIError={setAiError}
               onSetAIBusyLabel={setAiBusyLabel}
@@ -1202,7 +1206,7 @@ export const AIBuilderApp: React.FC = () => {
               activeBranchMeta={activeBranch}
               activeBranchState={draftSite}
               currentVersionSeq={currentVersionNode.seq}
-              compareMode={project.compareMode}
+              compareMode={false}
               compareLayout={compareLayout}
               comparePair={comparePair}
               fullDomain={fullDomain}
@@ -1273,6 +1277,17 @@ export const AIBuilderApp: React.FC = () => {
         isOpen={showKeyModal}
         onClose={() => setShowKeyModal(false)}
         onSaved={() => setHasAIKey(hasGeminiApiKey())}
+      />
+
+      <CompareBranchesModal
+        isOpen={project.compareMode}
+        project={project}
+        hasAIKey={hasAIKey}
+        onClose={() => setProject((prev) => ({ ...prev, compareMode: false }))}
+        onSwitchBranch={handleSwitchBranch}
+        onPromoteBranchToMain={handlePromoteBranchToMain}
+        onSelectVersion={handleSelectVersion}
+        onOpenKeyModal={() => setShowKeyModal(true)}
       />
     </div>
   )

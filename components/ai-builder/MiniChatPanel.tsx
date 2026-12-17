@@ -10,6 +10,7 @@ import {
 import {
   GeminiNotConfiguredError,
   getInstantRecommendedChips,
+  getProactiveMentorGuidance,
   getSelectedElementDisplayLabel,
   suggestChatIdeasWithAI
 } from '@/lib/geminiService'
@@ -18,6 +19,7 @@ import {
   ArrowRight,
   BookOpen,
   Check,
+  Compass,
   KeyRound,
   Loader2,
   MessageSquare,
@@ -35,10 +37,13 @@ export interface FreeHandsControls {
   isActive: boolean
   status: VoiceStatus
   liveTranscript: string
+  silenceCountdownSec: number | null
   errorMessage: string | null
   speakFeedback: boolean
   onToggle: () => void
   onToggleSpeakFeedback: () => void
+  onFlushNow: () => void
+  onClearBuffer: () => void
 }
 
 interface MiniChatPanelProps {
@@ -46,6 +51,7 @@ interface MiniChatPanelProps {
   messages: ChatMessage[]
   selectedElement: SelectedElementKey | null
   isPublished: boolean
+  branchCount: number
   hasAIKey: boolean
   aiBusyLabel: string | null
   focusChatTick: number
@@ -55,6 +61,7 @@ interface MiniChatPanelProps {
   onSelectElement: (el: SelectedElementKey | null) => void
   onSelectVersion: (versionId: string) => void
   onOpenDrawer: (tab: Exclude<WorkspaceTab, 'chat'>) => void
+  onOpenCompare: () => void
   onShowToast: (msg: string) => void
   onSetAIError: (msg: string | null) => void
 }
@@ -87,6 +94,7 @@ export const MiniChatPanel: React.FC<MiniChatPanelProps> = ({
   messages,
   selectedElement,
   isPublished,
+  branchCount,
   hasAIKey,
   aiBusyLabel,
   focusChatTick,
@@ -96,12 +104,14 @@ export const MiniChatPanel: React.FC<MiniChatPanelProps> = ({
   onSelectElement,
   onSelectVersion,
   onOpenDrawer,
+  onOpenCompare,
   onShowToast,
   onSetAIError
 }) => {
   const [inputValue, setInputValue] = useState('')
   const [aiIdeas, setAiIdeas] = useState<string[]>([])
   const [isLoadingIdeas, setIsLoadingIdeas] = useState(false)
+  const [dismissedMentorStep, setDismissedMentorStep] = useState<number | null>(null)
 
   const inputRef = useRef<HTMLInputElement | null>(null)
   const messagesEndRef = useRef<HTMLDivElement | null>(null)
@@ -346,14 +356,42 @@ export const MiniChatPanel: React.FC<MiniChatPanelProps> = ({
           </div>
 
           {freeHands.isActive && (
-            <div className="mt-2 pt-1.5 border-t border-white/10 space-y-1">
+            <div className="mt-2 pt-2 border-t border-white/10 space-y-1.5">
               {freeHands.liveTranscript ? (
-                <p className="text-[11px] text-emerald-300 font-medium italic">
-                  &ldquo;{freeHands.liveTranscript}&rdquo;
-                </p>
+                <div className="space-y-1.5">
+                  <p className="text-[11px] text-emerald-300 font-medium italic leading-snug">
+                    &ldquo;{freeHands.liveTranscript}&rdquo;
+                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                    <span className="text-stone-300">
+                      {freeHands.silenceCountdownSec !== null
+                        ? `Esperando pausa (${freeHands.silenceCountdownSec}s)... sigue hablando si deseas`
+                        : 'Procesando tu pedido...'}
+                    </span>
+                    {freeHands.silenceCountdownSec !== null && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={freeHands.onFlushNow}
+                          className="px-2 py-0.5 rounded bg-emerald-500 hover:bg-emerald-600 text-white font-semibold cursor-pointer"
+                        >
+                          Enviar ya
+                        </button>
+                        <button
+                          type="button"
+                          onClick={freeHands.onClearBuffer}
+                          className="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-stone-200 cursor-pointer"
+                          title="Descartar dictado actual"
+                        >
+                          Limpiar
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
               ) : (
                 <p className="text-[10px] text-stone-400">
-                  Ejemplos: &ldquo;Selecciona la portada y hazla más llamativa&rdquo; · &ldquo;Regresa a la versión 2&rdquo; · &ldquo;Ponlo en celular&rdquo;
+                  Te escucho sin prisa (espero ~7 s tras tu última pausa). Prueba: &ldquo;Selecciona la portada y hazla más llamativa&rdquo; o &ldquo;Regresa a la versión 2&rdquo;.
                 </p>
               )}
             </div>
@@ -493,6 +531,68 @@ export const MiniChatPanel: React.FC<MiniChatPanelProps> = ({
               <span>{aiBusyLabel}</span>
             </div>
           )}
+
+          {/* Proactive Co-Constructive Mentor Nudge grounded in Mak-it's 5 tasks */}
+          {(() => {
+            const mentor = getProactiveMentorGuidance(site, isPublished, branchCount)
+            if (isFreshBlank || aiBusyLabel || dismissedMentorStep === mentor.stepNumber) {
+              return null
+            }
+            return (
+              <div className="rounded-xl border border-stone-200 bg-stone-50/90 p-3 space-y-2 animate-fadeIn">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Compass className="w-3.5 h-3.5 text-stone-700 shrink-0" />
+                    <span className="text-[11px] font-bold text-stone-800">
+                      Siguiente paso sugerido · {mentor.stageLabel}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDismissedMentorStep(mentor.stepNumber)}
+                    className="p-0.5 rounded text-stone-400 hover:text-stone-700 cursor-pointer"
+                    title="Ocultar sugerencia de este paso"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+
+                <p className="text-xs text-stone-700 leading-relaxed">
+                  {mentor.suggestionText}
+                </p>
+
+                <p className="text-[11px] text-stone-500 leading-snug">
+                  {mentor.whyMatters}
+                </p>
+
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {mentor.actions.map((act) => (
+                    <button
+                      key={act.label}
+                      type="button"
+                      disabled={Boolean(aiBusyLabel)}
+                      onClick={() => {
+                        if (act.kind === 'chat' && act.chatText) {
+                          void handleSubmit(act.chatText)
+                        } else if (act.kind === 'drawer_catalog') {
+                          onOpenDrawer('catalog')
+                        } else if (act.kind === 'drawer_design') {
+                          onOpenDrawer('design')
+                        } else if (act.kind === 'drawer_publish') {
+                          onOpenDrawer('publish')
+                        } else if (act.kind === 'compare') {
+                          onOpenCompare()
+                        }
+                      }}
+                      className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-white hover:bg-stone-100 text-stone-800 border border-stone-200 transition cursor-pointer"
+                    >
+                      {act.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )
+          })()}
 
           <div ref={messagesEndRef} />
         </div>
