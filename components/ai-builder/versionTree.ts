@@ -2,6 +2,7 @@ import {
   BranchColor,
   BranchSiteState,
   ChatMessage,
+  MilestoneGroup,
   ProjectState,
   SelectedElementKey,
   VersionBranch,
@@ -47,6 +48,9 @@ export function createInitialProjectState(now = 0): ProjectState {
     branchId: 'main',
     label: 'Inicio',
     summary: 'Lienzo inicial listo para moldear',
+    changes: ['Punto de partida limpio'],
+    milestoneGroup: 'init',
+    editCount: 1,
     source: 'init',
     snapshot: rootSnapshot,
     createdAt: now
@@ -204,11 +208,149 @@ function pruneExcessNodes(project: ProjectState): ProjectState {
 export interface CommitVersionMeta {
   label: string
   summary?: string
+  changes?: string[]
   source: VersionSource
   targetElement?: SelectedElementKey | 'wholePage'
   coalesceInPlace?: boolean
+  forceNewMilestone?: boolean
   extraMessages?: ChatMessage[]
   slugEditedManually?: boolean
+}
+
+function classifyMilestoneGroup(
+  targetElement?: SelectedElementKey | 'wholePage',
+  source?: VersionSource,
+  label = ''
+): MilestoneGroup {
+  if (source === 'init') return 'init'
+  if (source === 'branch') return 'branch'
+  if (targetElement) {
+    if (targetElement === 'brand' || targetElement === 'navbar') return 'identity'
+    if (
+      targetElement === 'heroSection' ||
+      targetElement === 'heroTitle' ||
+      targetElement === 'heroSubtitle' ||
+      targetElement === 'heroBadge' ||
+      targetElement === 'ctaButton'
+    ) {
+      return 'hero'
+    }
+    if (
+      targetElement === 'catalogSection' ||
+      String(targetElement).startsWith('item:')
+    ) {
+      return 'catalog'
+    }
+    if (
+      targetElement === 'promoBanner' ||
+      targetElement === 'highlightsSection' ||
+      targetElement === 'storySection' ||
+      targetElement === 'testimonialsSection'
+    ) {
+      return 'sections'
+    }
+    if (targetElement === 'contactSection') return 'contact'
+  }
+  const lower = label.toLowerCase()
+  if (/color|paleta|estilo|tipograf|diseño|borde|tarjeta/.test(lower)) return 'style'
+  if (/catálogo|producto|servicio|plato|precio|ítem/.test(lower)) return 'catalog'
+  if (/portada|título|botón|subtítulo/.test(lower)) return 'hero'
+  if (/contacto|whatsapp|horario|pago/.test(lower)) return 'contact'
+  if (/nombre|negocio|logo|identidad/.test(lower)) return 'identity'
+  return 'mixed'
+}
+
+function summarizeStateChanges(
+  prev: BranchSiteState,
+  next: BranchSiteState,
+  fallback: string
+): string[] {
+  const diffs: string[] = []
+  if (prev.businessName !== next.businessName && next.businessName.trim()) {
+    diffs.push(`Negocio: ${next.businessName.trim()}`)
+  } else if (prev.businessConcept !== next.businessConcept) {
+    diffs.push('Concepto actualizado')
+  }
+  if (
+    prev.heroTitle !== next.heroTitle ||
+    prev.heroSubtitle !== next.heroSubtitle ||
+    prev.heroBadge !== next.heroBadge ||
+    prev.buttonText !== next.buttonText
+  ) {
+    diffs.push('Portada y texto principal')
+  }
+  if (
+    prev.design.pageBg !== next.design.pageBg ||
+    prev.design.accentColor !== next.design.accentColor ||
+    prev.design.heroBg !== next.design.heroBg ||
+    prev.design.fontStyle !== next.design.fontStyle ||
+    prev.design.heroLayout !== next.design.heroLayout ||
+    prev.design.catalogLayout !== next.design.catalogLayout ||
+    prev.design.cardRadius !== next.design.cardRadius
+  ) {
+    diffs.push('Colores y estilo visual')
+  }
+  if (prev.items.length !== next.items.length) {
+    const plural = next.itemPlural || 'ítems'
+    diffs.push(`Catálogo (${next.items.length} ${plural})`)
+  } else if (JSON.stringify(prev.items) !== JSON.stringify(next.items)) {
+    diffs.push('Ítems del catálogo editados')
+  }
+  if (
+    prev.promoText !== next.promoText ||
+    JSON.stringify(prev.hiddenSections) !== JSON.stringify(next.hiddenSections) ||
+    JSON.stringify(prev.sectionOrder) !== JSON.stringify(next.sectionOrder) ||
+    JSON.stringify(prev.highlights) !== JSON.stringify(next.highlights) ||
+    prev.storyText !== next.storyText ||
+    JSON.stringify(prev.testimonials) !== JSON.stringify(next.testimonials)
+  ) {
+    diffs.push('Secciones de contenido')
+  }
+  if (
+    prev.whatsappNumber !== next.whatsappNumber ||
+    prev.addressOrHours !== next.addressOrHours ||
+    JSON.stringify(prev.paymentMethods) !== JSON.stringify(next.paymentMethods)
+  ) {
+    diffs.push('Contacto y pagos')
+  }
+  if (diffs.length === 0 && fallback.trim()) {
+    diffs.push(fallback.trim())
+  }
+  return diffs.slice(0, 5)
+}
+
+function buildGroupedMilestoneLabel(
+  group: MilestoneGroup,
+  changes: string[],
+  next: BranchSiteState,
+  fallbackLabel: string,
+  isGrouped: boolean
+): string {
+  const cleanFallback = fallbackLabel.replace(/^Cambio manual:?\s*/i, '').trim()
+  if (!isGrouped && cleanFallback && cleanFallback.toLowerCase() !== 'cambio manual') {
+    return cleanFallback
+  }
+  switch (group) {
+    case 'identity':
+      return next.businessName.trim()
+        ? `Identidad · ${next.businessName.trim().slice(0, 22)}`
+        : 'Identidad del negocio'
+    case 'hero':
+      return isGrouped ? `Portada afinada (${changes.length})` : cleanFallback || 'Ajuste de portada'
+    case 'style':
+      return isGrouped ? `Estilo visual (${changes.length})` : cleanFallback || 'Estilo y colores'
+    case 'catalog':
+      return `Catálogo (${next.items.length} ${next.itemPlural || 'ítems'})`
+    case 'sections':
+      return isGrouped ? `Secciones (${changes.length})` : cleanFallback || 'Secciones y bloques'
+    case 'contact':
+      return 'Contacto y entregas'
+    default:
+      if (cleanFallback && cleanFallback.toLowerCase() !== 'cambio manual' && !isGrouped) {
+        return cleanFallback
+      }
+      return changes.length > 1 ? `Bloque de ajustes (${changes.length})` : changes[0] || cleanFallback || 'Avance guardado'
+  }
 }
 
 export interface CommitVersionResult {
@@ -239,18 +381,63 @@ export function commitVersion(
       ? slugifyBusinessName(clonedNext.businessName)
       : project.customSlug
 
-  // Coalesce rapid manual edits on the tip node if requested
-  if (
-    meta.coalesceInPlace &&
-    project.currentVersionId === activeBranch.headVersionId &&
-    currentNode.source === 'manual' &&
-    now - currentNode.createdAt < 3000 &&
-    currentNode.targetElement === meta.targetElement
-  ) {
+  const nextGroup = classifyMilestoneGroup(meta.targetElement, meta.source, meta.label)
+  const detectedDiffs = summarizeStateChanges(
+    currentNode.snapshot,
+    clonedNext,
+    meta.summary || meta.label
+  )
+  const incomingChanges =
+    meta.changes && meta.changes.length > 0 ? meta.changes : detectedDiffs
+
+  const atTip = project.currentVersionId === activeBranch.headVersionId
+  const hasForkedChild = project.branches.some((b) => b.originVersionId === currentNode.id)
+  const elapsedMs = now - currentNode.createdAt
+  const prevGroup =
+    currentNode.milestoneGroup ||
+    classifyMilestoneGroup(currentNode.targetElement, currentNode.source, currentNode.label)
+  const prevEditCount = currentNode.editCount || 1
+
+  // Group minor consecutive tweaks into one clear milestone instead of flooding the timeline
+  const shouldGroupIntoTip =
+    !meta.forceNewMilestone &&
+    atTip &&
+    !hasForkedChild &&
+    currentNode.source !== 'init' &&
+    currentNode.source !== 'branch' &&
+    prevEditCount < 6 &&
+    ((meta.coalesceInPlace &&
+      currentNode.source === 'manual' &&
+      elapsedMs < 45_000) ||
+      (meta.source === 'manual' &&
+        currentNode.source === 'manual' &&
+        elapsedMs < 120_000) ||
+      (meta.source === 'ai-action' &&
+        currentNode.source === 'ai-action' &&
+        prevGroup === nextGroup &&
+        elapsedMs < 90_000))
+
+  if (shouldGroupIntoTip) {
+    const mergedChanges = Array.from(
+      new Set([...(currentNode.changes || []), ...incomingChanges])
+    ).slice(0, 6)
+    const combinedGroup: MilestoneGroup =
+      prevGroup === nextGroup ? nextGroup : 'mixed'
+    const nextEditCount = prevEditCount + 1
+    const groupedLabel = buildGroupedMilestoneLabel(
+      combinedGroup,
+      mergedChanges,
+      clonedNext,
+      meta.label,
+      true
+    )
     const updatedNode: VersionNode = {
       ...currentNode,
-      label: meta.label,
-      summary: meta.summary ?? currentNode.summary,
+      label: groupedLabel,
+      summary: mergedChanges.slice(0, 3).join(' · ') || meta.summary || currentNode.summary,
+      changes: mergedChanges,
+      milestoneGroup: combinedGroup,
+      editCount: nextEditCount,
       snapshot: clonedNext,
       createdAt: now
     }
@@ -269,9 +456,15 @@ export function commitVersion(
     }
   }
 
-  const atTip = project.currentVersionId === activeBranch.headVersionId
   const newSeq = project.nextSeq
   const newId = `v-${newSeq}`
+  const milestoneLabel = buildGroupedMilestoneLabel(
+    nextGroup,
+    incomingChanges,
+    clonedNext,
+    meta.label,
+    false
+  )
 
   if (atTip) {
     const newNode: VersionNode = {
@@ -279,8 +472,12 @@ export function commitVersion(
       seq: newSeq,
       parentId: currentNode.id,
       branchId: activeBranch.id,
-      label: meta.label,
-      summary: meta.summary,
+      label: milestoneLabel,
+      summary:
+        meta.summary || incomingChanges.slice(0, 3).join(' · ') || milestoneLabel,
+      changes: incomingChanges,
+      milestoneGroup: nextGroup,
+      editCount: 1,
       source: meta.source,
       targetElement: meta.targetElement,
       snapshot: clonedNext,
@@ -330,8 +527,11 @@ export function commitVersion(
     seq: newSeq,
     parentId: currentNode.id,
     branchId: newBranchId,
-    label: meta.label,
-    summary: meta.summary || `Ramificado desde v${currentNode.seq}`,
+    label: milestoneLabel,
+    summary: meta.summary || `Ramificado desde v${currentNode.seq} (${incomingChanges.slice(0, 2).join(' · ')})`,
+    changes: incomingChanges,
+    milestoneGroup: nextGroup,
+    editCount: 1,
     source: meta.source,
     targetElement: meta.targetElement,
     snapshot: clonedNext,
@@ -414,6 +614,9 @@ export function forkBranch(
     branchId: newBranchId,
     label: options?.label || `Rama desde v${originNode.seq}`,
     summary: options?.summary || `Copia libre desde v${originNode.seq} (${originBranch.name})`,
+    changes: originNode.changes ? [...originNode.changes] : [`Base: ${originNode.label}`],
+    milestoneGroup: 'branch',
+    editCount: 1,
     source: options?.source || 'branch',
     snapshot: cloneBranchSite(options?.customSite || originNode.snapshot),
     createdAt: now

@@ -1138,17 +1138,194 @@ function applyToolCallToBranch(
   return next
 }
 
+export interface TimelineVoiceAction {
+  type:
+    | 'undo'
+    | 'redo'
+    | 'goto_version'
+    | 'fork_branch'
+    | 'compare'
+    | 'show_mobile'
+    | 'show_desktop'
+    | 'stop_voice'
+    | 'open_catalog'
+    | 'open_publish'
+  versionSeq?: number
+}
+
+const VALID_VOICE_TARGETS: SelectedElementKey[] = [
+  'navbar',
+  'brand',
+  'promoBanner',
+  'heroSection',
+  'heroBadge',
+  'heroTitle',
+  'heroSubtitle',
+  'ctaButton',
+  'highlightsSection',
+  'catalogSection',
+  'storySection',
+  'testimonialsSection',
+  'contactSection'
+]
+
+function detectTargetMentionInText(
+  text: string,
+  branch: BranchSiteState
+): SelectedElementKey | undefined {
+  const lower = text.toLowerCase()
+  for (const item of branch.items) {
+    if (item.name && lower.includes(item.name.toLowerCase())) {
+      return `item:${item.id}`
+    }
+  }
+  if (/(bot[oó]n|cta|llamada a la acci[oó]n|pedir)/.test(lower)) return 'ctaButton'
+  if (/(t[ií]tulo principal|t[ií]tulo de portada|encabezado)/.test(lower)) return 'heroTitle'
+  if (/(subt[ií]tulo|descripci[oó]n de portada)/.test(lower)) return 'heroSubtitle'
+  if (/(etiqueta|badge|sello)/.test(lower)) return 'heroBadge'
+  if (/(portada|cabecera principal|inicio|hero|banner principal)/.test(lower)) return 'heroSection'
+  if (/(franja|anuncio|cintillo|promoci[oó]n superior)/.test(lower)) return 'promoBanner'
+  if (/(cat[aá]logo|productos|servicios|platos|lista de precios)/.test(lower)) return 'catalogSection'
+  if (/(puntos fuertes|beneficios|ventajas|confianza)/.test(lower)) return 'highlightsSection'
+  if (/(historia|sobre nosotros|qui[eé]nes somos|nosotros)/.test(lower)) return 'storySection'
+  if (/(opiniones|testimonios|rese[nñ]as|clientes dicen)/.test(lower)) return 'testimonialsSection'
+  if (/(contacto|whatsapp|horario|direcci[oó]n|pagos)/.test(lower)) return 'contactSection'
+  if (/(marca|logo|nombre del negocio)/.test(lower)) return 'brand'
+  if (/(men[uú] superior|barra superior)/.test(lower)) return 'navbar'
+  return undefined
+}
+
+/**
+ * Interprets immediate hands-free voice shortcuts (timeline navigation, branching,
+ * viewport switches, pure selection, or compound "select X and do Y" target hints)
+ * without incurring an unnecessary model round-trip when no design rewrite is asked.
+ */
+export function parseInstantVoiceCommand(
+  rawText: string,
+  branch: BranchSiteState
+): {
+  timelineAction?: TimelineVoiceAction
+  selectionOnlyTarget?: SelectedElementKey
+  compoundTargetHint?: SelectedElementKey
+} {
+  const clean = rawText.trim()
+  const lower = clean
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+
+  if (
+    /^(desactiva|apaga|deten|para|pausa|salir de|cierra)\b.*(manos libres|microfono|voz)/.test(
+      lower
+    ) ||
+    lower === 'manos libres off' ||
+    lower === 'basta'
+  ) {
+    return { timelineAction: { type: 'stop_voice' } }
+  }
+
+  // Timeline & version navigation commands
+  const versionMatch = lower.match(
+    /(?:regresa|vuelve|ir|anda|muestra|carga|pasa|ve)\b.*\b(?:version|paso|hito|punto)\s*(\d+)/
+  )
+  if (versionMatch) {
+    const seq = parseInt(versionMatch[1], 10)
+    if (!Number.isNaN(seq) && seq >= 1) {
+      return { timelineAction: { type: 'goto_version', versionSeq: seq } }
+    }
+  }
+
+  if (
+    /^(deshacer|atras|regresa un paso|vuelve atras|paso anterior|version anterior)\b/.test(
+      lower
+    ) ||
+    /\b(regresa|vuelve)\s+(a la )?(version|paso)\s+anterior\b/.test(lower)
+  ) {
+    return { timelineAction: { type: 'undo' } }
+  }
+
+  if (/^(rehacer|adelante|siguiente version|avanza un paso)\b/.test(lower)) {
+    return { timelineAction: { type: 'redo' } }
+  }
+
+  if (
+    /\b(crea|haz|abre|nueva|ramifica)\b.*\b(rama|copia|variante|alternativa)\b/.test(
+      lower
+    ) &&
+    lower.split(/\s+/).length <= 8
+  ) {
+    return { timelineAction: { type: 'fork_branch' } }
+  }
+
+  if (/\bcompara(r)?\b.*\b(ramas|versiones|disenos)\b/.test(lower)) {
+    return { timelineAction: { type: 'compare' } }
+  }
+
+  if (/\b(vista|modo|en)\s+(celular|movil|telefono)\b/.test(lower)) {
+    return { timelineAction: { type: 'show_mobile' } }
+  }
+
+  if (/\b(vista|modo|en)\s+(computadora|pc|escritorio|pantalla grande)\b/.test(lower)) {
+    return { timelineAction: { type: 'show_desktop' } }
+  }
+
+  if (/^(abre|muestra|ver)\s+(el\s+)?catalogo\b/.test(lower)) {
+    return { timelineAction: { type: 'open_catalog' } }
+  }
+
+  if (/^(abre|muestra|quiero)\s+(publicar|qr|enlace|compartir)\b/.test(lower)) {
+    return { timelineAction: { type: 'open_publish' } }
+  }
+
+  const targetHint = detectTargetMentionInText(clean, branch)
+
+  // Pure selection command without edit verbs: e.g. "selecciona la portada"
+  const isPureSelection =
+    /^(selecciona|elige|enfoca|senala|marca|muestrame|ir a)\s+/.test(lower) &&
+    !/(reescribe|cambia|pon|haz|mejora|edita|agrega|quita|borra|color|texto|titulo|estilo|mas\s+)/.test(
+      lower
+    )
+
+  if (isPureSelection && targetHint) {
+    return { selectionOnlyTarget: targetHint }
+  }
+
+  return {
+    compoundTargetHint: targetHint
+  }
+}
+
 const RESPOND_IN_CHAT_TOOL = {
   name: 'respond_in_chat',
   description:
-    'Envía tu respuesta breve en español al usuario junto con 3 siguientes ideas sugeridas. Llámala siempre en el mismo turno junto a las herramientas de diseño.',
+    'Envía tu respuesta breve en español junto con la explicación práctica de lo que hiciste, una etiqueta corta reutilizable de la acción, el bloque enfocado y 3 siguientes ideas. Llámala siempre en el mismo turno junto a las herramientas de diseño.',
   parameters: {
     type: 'OBJECT',
     properties: {
       reply: {
         type: 'STRING',
         description:
-          'Respuesta amigable y breve (1-2 oraciones en español natural, sin tecnicismos).'
+          'Respuesta amigable, cercana y breve (1-2 oraciones en español natural, sin mencionar "prompts" ni "IA").'
+      },
+      learningNote: {
+        type: 'STRING',
+        description:
+          'Explicación corta (máx 18 palabras) de por qué ayuda este cambio al negocio, en lenguaje cotidiano para que el dueño aprenda.'
+      },
+      reusableActionLabel: {
+        type: 'STRING',
+        description:
+          'Etiqueta muy corta (2-3 palabras) de la intención aplicada para poder repetirla con un clic (ej. "Más llamativo", "Tono cálido").'
+      },
+      selectedTarget: {
+        type: 'STRING',
+        description:
+          'Si el usuario pidió seleccionar o enfocarse en un bloque específico, indica su clave exacta: navbar, brand, promoBanner, heroSection, heroBadge, heroTitle, heroSubtitle, ctaButton, highlightsSection, catalogSection, storySection, testimonialsSection, contactSection.'
+      },
+      timelineCommand: {
+        type: 'STRING',
+        description:
+          'Solo si el usuario pidió navegar o manipular la línea de tiempo por voz/texto: undo, redo, fork_branch, compare, show_mobile, show_desktop, o goto_version:<numero>.'
       },
       suggestions: {
         type: 'ARRAY',
@@ -1175,6 +1352,10 @@ async function runGeminiToolLoop(params: {
   appliedLabels: string[]
   summary: string
   chatSuggestions: string[]
+  learningNote?: string
+  reusableActionLabel?: string
+  selectedTarget?: SelectedElementKey
+  timelineAction?: TimelineVoiceAction
 }> {
   let workingBranch: BranchSiteState = {
     ...params.branch,
@@ -1183,6 +1364,10 @@ async function runGeminiToolLoop(params: {
   const appliedToolNames: string[] = []
   let finalSummary = ''
   let chatSuggestions: string[] = []
+  let learningNote: string | undefined
+  let reusableActionLabel: string | undefined
+  let selectedTarget: SelectedElementKey | undefined
+  let timelineAction: TimelineVoiceAction | undefined
 
   const contents: GeminiContent[] = [
     ...(params.historyContents || []),
@@ -1265,6 +1450,40 @@ Cuando uses herramientas, invoca todas las necesarias en paralelo en este mismo 
           finalSummary = args.reply.trim()
           gotChatResponse = true
         }
+        if (typeof args.learningNote === 'string' && args.learningNote.trim()) {
+          learningNote = args.learningNote.trim()
+        }
+        if (
+          typeof args.reusableActionLabel === 'string' &&
+          args.reusableActionLabel.trim()
+        ) {
+          reusableActionLabel = args.reusableActionLabel.trim().slice(0, 26)
+        }
+        if (
+          typeof args.selectedTarget === 'string' &&
+          (VALID_VOICE_TARGETS.includes(args.selectedTarget as SelectedElementKey) ||
+            args.selectedTarget.startsWith('item:'))
+        ) {
+          selectedTarget = args.selectedTarget as SelectedElementKey
+        }
+        if (typeof args.timelineCommand === 'string' && args.timelineCommand.trim()) {
+          const cmd = args.timelineCommand.trim().toLowerCase()
+          if (cmd.startsWith('goto_version:')) {
+            const seq = parseInt(cmd.replace('goto_version:', ''), 10)
+            if (!Number.isNaN(seq)) {
+              timelineAction = { type: 'goto_version', versionSeq: seq }
+            }
+          } else if (
+            cmd === 'undo' ||
+            cmd === 'redo' ||
+            cmd === 'fork_branch' ||
+            cmd === 'compare' ||
+            cmd === 'show_mobile' ||
+            cmd === 'show_desktop'
+          ) {
+            timelineAction = { type: cmd }
+          }
+        }
         if (Array.isArray(args.suggestions)) {
           chatSuggestions = args.suggestions
             .map((s) => String(s).trim())
@@ -1313,7 +1532,11 @@ Cuando uses herramientas, invoca todas las necesarias en paralelo en este mismo 
     appliedTools: appliedToolNames,
     appliedLabels,
     summary: finalSummary,
-    chatSuggestions
+    chatSuggestions,
+    learningNote,
+    reusableActionLabel,
+    selectedTarget,
+    timelineAction
   }
 }
 
@@ -2043,19 +2266,22 @@ function inferVersionLabel(
   selectedElement: SelectedElementKey | null,
   branch: BranchSiteState
 ): string {
+  if (appliedLabels.includes('Identidad') && branch.businessName.trim()) {
+    return `Diseño · ${branch.businessName.trim()}`.slice(0, 30)
+  }
   if (selectedElement) {
     const label = getSelectedElementDisplayLabel(selectedElement, branch)
-    return `IA: ${label}`.slice(0, 28)
+    return `Ajuste: ${label}`.slice(0, 30)
   }
   if (appliedLabels.length === 1) {
-    return `IA: ${appliedLabels[0]}`.slice(0, 28)
+    return appliedLabels[0].slice(0, 30)
   }
   if (appliedLabels.length > 1) {
     const clean = userMessage.trim().replace(/\s+/g, ' ')
-    if (clean.length <= 26) return clean
-    return `IA: ${appliedLabels[0]}`.slice(0, 28)
+    if (clean.length <= 28) return clean
+    return `${appliedLabels[0]} y ${appliedLabels[1]}`.slice(0, 30)
   }
-  return 'Consulta IA'
+  return 'Avance visual'
 }
 
 export async function chatWithMakitAI(input: {
@@ -2063,9 +2289,14 @@ export async function chatWithMakitAI(input: {
   branch: BranchSiteState
   selectedElement: SelectedElementKey | null
   chatHistory: ChatMessage[]
+  viaVoice?: boolean
 }): Promise<{
   branch: BranchSiteState
   reply: string
+  learningNote?: string
+  reusableActionLabel?: string
+  selectedTarget?: SelectedElementKey
+  timelineAction?: TimelineVoiceAction
   appliedTools: string[]
   appliedLabels: string[]
   suggestions: string[]
@@ -2106,11 +2337,11 @@ Mensaje del comerciante (escrito con sus palabras, sin saber de prompts):
 
 Instrucciones:
 - Si el usuario pide cualquier cambio visual, de estilo, colores, textos, secciones o datos del negocio/producto, LLAMA INMEDIATAMENTE a las herramientas necesarias para reflejarlo en vivo.
-- Si menciona un giro nuevo de negocio cuando aún estaba sin definir, usa "update_business_identity" junto con "set_color_palette", "set_layout_and_typography", "update_hero_content", "configure_catalog_vocabulary" y "set_highlights" para armar una web completa y atractiva al instante.
+- Si el mensaje viene con formato compuesto (por ejemplo: "selecciona la portada y reescribe el texto, algo más llamativo"), enfoca primero ese bloque pasando su clave en "selectedTarget" dentro de "respond_in_chat" y ejecuta las herramientas sobre ese bloque al instante.
+- Si menciona un giro nuevo de negocio cuando aún estaba sin definir, usa "update_business_identity" junto con "set_color_palette", "set_layout_and_typography", "update_hero_content", "configure_catalog_vocabulary" y "set_highlights" para armar una web completa al instante.
 - NUNCA agregues ítems falsos con "add_catalog_items" a menos que el usuario pida explícitamente agregar productos o ver productos de ejemplo.
-- Si su mensaje es una pregunta o está muy ambiguo, responde amablemente con 1-2 frases y dale opciones claras para elegir.
-- Responde en español natural, cercano y breve (máximo 2-3 oraciones, sin tecnicismos).
-- Llama a la herramienta "respond_in_chat" EN EL MISMO TURNO junto a tus herramientas de diseño para entregar tu respuesta breve y 3 ideas siguientes cortas (máximo 6 palabras cada una).`
+- Responde en español natural, cercano y didáctico (sin tecnicismos, sin mencionar "prompts" ni "IA"), e incluye en "learningNote" una frase breve explicando por qué ayuda ese cambio.
+- Llama a "respond_in_chat" EN EL MISMO TURNO junto a tus herramientas para enviar la respuesta, "learningNote", "reusableActionLabel" (etiqueta corta de 2-3 palabras) y 3 ideas siguientes.`
 
   const res = await runGeminiToolLoop({
     branch: b,
@@ -2142,11 +2373,15 @@ Instrucciones:
   return {
     branch: res.branch,
     reply: cleanReply || fallbackReply,
+    learningNote: res.learningNote,
+    reusableActionLabel: res.reusableActionLabel,
+    selectedTarget: res.selectedTarget,
+    timelineAction: res.timelineAction,
     appliedTools: res.appliedTools,
     appliedLabels: res.appliedLabels,
     suggestions,
     pulseTarget: inferPulseTarget(
-      input.selectedElement,
+      res.selectedTarget || input.selectedElement,
       res.appliedTools,
       b.items,
       res.branch.items
@@ -2154,7 +2389,7 @@ Instrucciones:
     versionLabel: inferVersionLabel(
       input.userMessage,
       res.appliedLabels,
-      input.selectedElement,
+      res.selectedTarget || input.selectedElement,
       res.branch
     )
   }

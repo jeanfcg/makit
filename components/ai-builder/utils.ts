@@ -231,7 +231,7 @@ export function computeDynamicAudit(branch: BranchSiteState): AuditCheck[] {
         ? `Identidad lista: "${branch.businessName}"${hasFeatured ? ' · con destacados arriba' : ''}`
         : 'Falta escribir el nombre de tu negocio',
       detail: !hasSubtitle
-        ? 'Te falta una frase corta de bienvenida; la IA puede redactarla en 1 clic.'
+        ? 'Te falta una frase corta de bienvenida; podemos redactarla en 1 clic.'
         : hasFeatured
         ? 'Tus ítems destacados aparecen primero para vender más rápido.'
         : 'Tip: marca al menos 1 ítem como destacado para darle prioridad.',

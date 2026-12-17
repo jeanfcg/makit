@@ -36,15 +36,19 @@ import {
 } from './utils'
 import {
   GeminiNotConfiguredError,
+  TimelineVoiceAction,
   chatWithMakitAI,
-  hasGeminiApiKey
+  getSelectedElementDisplayLabel,
+  hasGeminiApiKey,
+  parseInstantVoiceCommand
 } from '@/lib/geminiService'
+import { useFreeHandsVoice } from './useFreeHandsVoice'
 import { TopVersionGraph } from './TopVersionGraph'
 import { CenterWizardPanel } from './CenterWizardPanel'
 import { RightLivePreview } from './RightLivePreview'
 import { PrintCatalogModal } from './PrintCatalogModal'
 import { GeminiKeyModal } from './GeminiKeyModal'
-import { Eye, KeyRound, MessageSquare, RotateCcw, Sparkles } from 'lucide-react'
+import { Eye, KeyRound, MessageSquare, RotateCcw } from 'lucide-react'
 
 const STORAGE_KEY_V5 = 'makit_project_state_v5'
 const LEGACY_STORAGE_KEY_V4 = 'makit_project_state_v4'
@@ -419,7 +423,7 @@ export const AIBuilderApp: React.FC = () => {
       setProject(nextProj)
       setDraftSite(nextSnap)
       setForwardVersionStack([])
-      showToast(`🌿 ${forked.newBranch.name} creada con IA para comparar`)
+      showToast(`${forked.newBranch.name} creada para comparar`)
     },
     [clearPendingDraftTimer, showToast]
   )
@@ -499,9 +503,77 @@ export const AIBuilderApp: React.FC = () => {
     })
   }, [])
 
-  // Conversational Mini-Chat connected to Gemini
+  const speakReplyRef = useRef<(text: string) => void>(() => {})
+
+  const executeTimelineVoiceAction = useCallback(
+    (action: TimelineVoiceAction): string | null => {
+      switch (action.type) {
+        case 'undo':
+          handleUndo()
+          return 'Regresé al punto anterior'
+        case 'redo':
+          handleRedo()
+          return 'Avancé al siguiente punto'
+        case 'goto_version': {
+          const seq = action.versionSeq
+          if (!seq) return null
+          const targetNode = Object.values(projectRef.current.versions).find(
+            (n) => n.seq === seq
+          )
+          if (!targetNode) {
+            showToast(`No existe v${seq} en tu línea del tiempo`)
+            return `No encontré la versión ${seq}`
+          }
+          handleSelectVersion(targetNode.id)
+          showToast(`Cargando v${seq} (${targetNode.label})`)
+          return `Volví a la versión ${seq}, ${targetNode.label}`
+        }
+        case 'fork_branch':
+          handleForkFromCurrent()
+          return 'Abrí una nueva rama desde aquí'
+        case 'compare':
+          if (projectRef.current.branches.length < 2) {
+            showToast('Crea primero una segunda rama para comparar')
+            return 'Necesitas al menos dos ramas para comparar'
+          }
+          handleToggleCompareMode()
+          return projectRef.current.compareMode
+            ? 'Cerré la comparación'
+            : 'Mostrando comparación de ramas'
+        case 'show_mobile':
+          setDeviceView('mobile')
+          showToast('Vista de celular activada')
+          return 'Mostrando vista de celular'
+        case 'show_desktop':
+          setDeviceView('desktop')
+          showToast('Vista de computadora activada')
+          return 'Mostrando vista de computadora'
+        case 'open_catalog':
+          setProject((prev) => ({ ...prev, activeTab: 'catalog', compareMode: false }))
+          return 'Abriendo catálogo'
+        case 'open_publish':
+          setProject((prev) => ({ ...prev, activeTab: 'publish', compareMode: false }))
+          return 'Abriendo opciones para compartir'
+        default:
+          return null
+      }
+    },
+    [
+      handleUndo,
+      handleRedo,
+      handleSelectVersion,
+      handleForkFromCurrent,
+      handleToggleCompareMode,
+      showToast
+    ]
+  )
+
+  // Conversational companion connected to Gemini (supports click + Manos Libres voice)
   const handleSendChatMessage = useCallback(
-    async (text: string): Promise<boolean> => {
+    async (
+      text: string,
+      options?: { overrideTarget?: SelectedElementKey | null; viaVoice?: boolean }
+    ): Promise<boolean> => {
       const trimmed = text.trim()
       if (!trimmed) return false
       clearPendingDraftTimer()
@@ -511,7 +583,8 @@ export const AIBuilderApp: React.FC = () => {
       const curNode = getCurrentVersionNode(currentProj)
       const atTip = isAtBranchTip(currentProj)
       const baseSite = cloneBranchSite(draftSiteRef.current)
-      const targetAtSend = selectedElement
+      const targetAtSend =
+        options?.overrideTarget !== undefined ? options.overrideTarget : selectedElement
 
       const historyForAI = atTip
         ? curBranch.messages
@@ -526,7 +599,7 @@ export const AIBuilderApp: React.FC = () => {
       }
 
       setAiError(null)
-      setAiBusyLabel('Aplicando cambio en vivo...')
+      setAiBusyLabel(options?.viaVoice ? 'Interpretando tu voz en vivo...' : 'Aplicando ajuste en vivo...')
       setIsAIBuilding(true)
 
       try {
@@ -534,15 +607,29 @@ export const AIBuilderApp: React.FC = () => {
           userMessage: trimmed,
           branch: baseSite,
           selectedElement: targetAtSend,
-          chatHistory: historyForAI
+          chatHistory: historyForAI,
+          viaVoice: options?.viaVoice
         })
+
+        if (res.selectedTarget) {
+          setSelectedElement(res.selectedTarget)
+        }
+
+        if (res.timelineAction) {
+          executeTimelineVoiceAction(res.timelineAction)
+        }
+
+        const effectiveTarget =
+          res.selectedTarget || targetAtSend || 'wholePage'
 
         const assistantMsg: ChatMessage = {
           id: `msg-a-${Date.now().toString(36)}`,
           role: 'assistant',
           text: res.reply,
+          learningNote: res.learningNote,
+          reusableActionLabel: res.reusableActionLabel,
           createdAt: Date.now(),
-          targetElement: targetAtSend || 'wholePage',
+          targetElement: effectiveTarget,
           appliedChanges: res.appliedLabels,
           suggestions: res.suggestions
         }
@@ -555,7 +642,7 @@ export const AIBuilderApp: React.FC = () => {
             label: res.versionLabel,
             summary: res.appliedLabels.join(', '),
             source: 'ai-chat',
-            target: targetAtSend || 'wholePage',
+            target: effectiveTarget,
             extraMessages: [userMsg, assistantMsg],
             pulseTarget: res.pulseTarget
           })
@@ -563,8 +650,8 @@ export const AIBuilderApp: React.FC = () => {
           if (commitRes && !commitRes.forkedBranch) {
             showToast(
               res.appliedLabels.length > 0
-                ? `✨ Actualizado: ${res.appliedLabels.join(', ')}`
-                : '✨ Cambios aplicados en vivo'
+                ? `Actualizado: ${res.appliedLabels.join(', ')}`
+                : 'Cambios aplicados en vivo'
             )
           }
         } else {
@@ -577,12 +664,16 @@ export const AIBuilderApp: React.FC = () => {
             return nextProj
           })
         }
+
+        if (options?.viaVoice) {
+          speakReplyRef.current(res.reply)
+        }
         return true
       } catch (err) {
         if (err instanceof GeminiNotConfiguredError) {
           setShowKeyModal(true)
         } else {
-          setAiError(err instanceof Error ? err.message : 'Error al conversar con Gemini IA.')
+          setAiError(err instanceof Error ? err.message : 'Ocurrió un problema al aplicar el ajuste.')
         }
         return false
       } finally {
@@ -590,8 +681,68 @@ export const AIBuilderApp: React.FC = () => {
         setIsAIBuilding(false)
       }
     },
-    [clearPendingDraftTimer, selectedElement, commitSiteVersion, showToast]
+    [
+      clearPendingDraftTimer,
+      selectedElement,
+      commitSiteVersion,
+      executeTimelineVoiceAction,
+      showToast
+    ]
   )
+
+  const handleVoiceFinalTranscript = useCallback(
+    async (spokenText: string) => {
+      const parsed = parseInstantVoiceCommand(spokenText, draftSiteRef.current)
+
+      if (parsed.timelineAction) {
+        if (parsed.timelineAction.type === 'stop_voice') {
+          freeHandsStopRef.current()
+          showToast('Manos Libres pausado')
+          return
+        }
+        const spokenFeedback = executeTimelineVoiceAction(parsed.timelineAction)
+        if (spokenFeedback) {
+          speakReplyRef.current(spokenFeedback)
+        }
+        return
+      }
+
+      if (parsed.selectionOnlyTarget) {
+        setSelectedElement(parsed.selectionOnlyTarget)
+        setLastEditedTarget(parsed.selectionOnlyTarget)
+        setLastEditedTick((t) => t + 1)
+        const label = getSelectedElementDisplayLabel(
+          parsed.selectionOnlyTarget,
+          draftSiteRef.current
+        )
+        showToast(`Enfocado: ${label}`)
+        speakReplyRef.current(`Seleccionado ${label}. ¿Qué deseas cambiar?`)
+        return
+      }
+
+      if (parsed.compoundTargetHint) {
+        setSelectedElement(parsed.compoundTargetHint)
+      }
+
+      setProject((prev) => ({ ...prev, activeTab: 'chat', compareMode: false }))
+      await handleSendChatMessage(spokenText, {
+        overrideTarget: parsed.compoundTargetHint || selectedElement,
+        viaVoice: true
+      })
+    },
+    [executeTimelineVoiceAction, handleSendChatMessage, selectedElement, showToast]
+  )
+
+  const freeHands = useFreeHandsVoice({
+    isBusy: Boolean(aiBusyLabel),
+    onFinalTranscript: handleVoiceFinalTranscript
+  })
+
+  const freeHandsStopRef = useRef<() => void>(() => {})
+  useEffect(() => {
+    speakReplyRef.current = freeHands.speakShortConfirmation
+    freeHandsStopRef.current = freeHands.stopFreeHands
+  }, [freeHands.speakShortConfirmation, freeHands.stopFreeHands])
 
   // Catalog CRUD
   const handleAddCatalogItem = useCallback(
@@ -907,19 +1058,19 @@ export const AIBuilderApp: React.FC = () => {
       : null
 
   return (
-    <div className="min-h-screen bg-slate-100/90 text-slate-900 flex flex-col font-sans pb-16 lg:pb-0">
-      <header className="bg-white border-b border-slate-200/90 sticky top-0 z-30 shadow-2xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-600 to-indigo-600 flex items-center justify-center text-white font-extrabold shadow-xs">
-              <Sparkles className="w-5 h-5" />
+    <div className="min-h-screen bg-[#f7f7f5] text-stone-900 flex flex-col font-sans pb-16 lg:pb-0">
+      <header className="bg-white/95 backdrop-blur-xs border-b border-stone-200 sticky top-0 z-30">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-stone-900 flex items-center justify-center text-white text-sm font-black tracking-tight">
+              M
             </div>
             <div>
-              <span className="font-extrabold text-sm sm:text-base tracking-tight text-slate-900 block">
-                Makit · Tu Página Web
+              <span className="font-bold text-sm tracking-tight text-stone-900 block">
+                Makit Studio
               </span>
-              <p className="text-xs text-slate-500 hidden sm:block">
-                Conversa en el chat, elige ideas o toca cualquier bloque para editarlo en vivo
+              <p className="text-[11px] text-stone-500 hidden sm:block">
+                Conversa o usa Manos Libres y toca cualquier bloque para ajustarlo en vivo
               </p>
             </div>
           </div>
@@ -928,49 +1079,53 @@ export const AIBuilderApp: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowKeyModal(true)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition cursor-pointer ${
                 hasAIKey
                   ? 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
                   : 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
               }`}
             >
               <KeyRound className="w-3.5 h-3.5" />
-              <span>{hasAIKey ? 'Gemini Conectado' : 'Conectar Gemini'}</span>
+              <span>{hasAIKey ? 'Conectado' : 'Activar clave'}</span>
             </button>
 
             <button
               type="button"
               onClick={handleResetProject}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 hover:text-slate-900 text-xs font-semibold transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-stone-600 hover:text-stone-900 text-xs font-medium transition cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Empezar de cero</span>
+              <span className="hidden sm:inline">Nuevo lienzo</span>
             </button>
           </div>
         </div>
       </header>
 
       {toastMessage && (
-        <div className="fixed top-16 right-6 z-50 animate-fadeIn">
-          <div className="bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 border border-slate-700">
-            <span className="w-2 h-2 rounded-full bg-emerald-400" />
+        <div className="fixed top-14 right-6 z-50 animate-fadeIn">
+          <div className="bg-stone-900 text-white text-xs font-medium px-3.5 py-2 rounded-lg shadow-xl flex items-center gap-2 border border-stone-800">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
             {toastMessage}
           </div>
         </div>
       )}
 
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 space-y-5">
+      <main className="flex-1 max-w-7xl w-full mx-auto p-3.5 sm:p-5 space-y-4">
         <TopVersionGraph
           project={project}
           activeSite={draftSite}
           domainDisplay={fullDomain}
+          canUndo={canUndo}
+          canRedo={canRedo}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
           onSelectVersion={handleSelectVersion}
           onForkFromCurrent={handleForkFromCurrent}
           onToggleCompareMode={handleToggleCompareMode}
           onDeleteBranch={handleDeleteBranch}
         />
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
           <div
             className={`lg:col-span-5 ${
               mobileTab === 'companion' ? 'block' : 'hidden lg:block'
@@ -983,12 +1138,21 @@ export const AIBuilderApp: React.FC = () => {
               compareLayout={compareLayout}
               compareBranchIds={resolvedCompareIds}
               fullDomain={fullDomain}
-              canUndo={canUndo}
-              canRedo={canRedo}
               hasAIKey={hasAIKey}
               aiBusyLabel={aiBusyLabel}
               aiError={aiError}
               focusChatTick={focusChatTick}
+              freeHands={{
+                isSupported: freeHands.isSupported,
+                isActive: freeHands.isActive,
+                status: freeHands.status,
+                liveTranscript: freeHands.liveTranscript,
+                errorMessage: freeHands.errorMessage,
+                speakFeedback: freeHands.speakFeedback,
+                onToggle: freeHands.toggleFreeHands,
+                onToggleSpeakFeedback: () =>
+                  freeHands.setSpeakFeedback((v) => !v)
+              }}
               onSetAIError={setAiError}
               onSetAIBusyLabel={setAiBusyLabel}
               onSetAIBuilding={setIsAIBuilding}
@@ -1005,8 +1169,6 @@ export const AIBuilderApp: React.FC = () => {
               onMoveCatalogItem={handleMoveCatalogItem}
               onSelectElement={handleSelectPreviewElement}
               onSelectVersion={handleSelectVersion}
-              onUndo={handleUndo}
-              onRedo={handleRedo}
               onForkWithAISite={handleForkWithAISite}
               onSwitchBranch={handleSwitchBranch}
               onPromoteBranchToMain={handlePromoteBranchToMain}
@@ -1069,35 +1231,35 @@ export const AIBuilderApp: React.FC = () => {
       </main>
 
       {/* Mobile bottom switcher */}
-      <div className="fixed bottom-0 inset-x-0 z-40 lg:hidden bg-white border-t border-slate-200 px-4 py-2 flex gap-2 shadow-lg">
+      <div className="fixed bottom-0 inset-x-0 z-40 lg:hidden bg-white border-t border-stone-200 px-4 py-2 flex gap-2 shadow-lg">
         <button
           type="button"
           onClick={() => setMobileTab('companion')}
-          className={`flex-1 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+          className={`flex-1 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
             mobileTab === 'companion'
-              ? 'bg-violet-600 text-white shadow-xs'
-              : 'bg-slate-100 text-slate-700'
+              ? 'bg-stone-900 text-white shadow-xs'
+              : 'bg-stone-100 text-stone-700'
           }`}
         >
           <MessageSquare className="w-4 h-4" />
-          Chat y Estudio
+          Acompañante
         </button>
         <button
           type="button"
           onClick={() => setMobileTab('preview')}
-          className={`flex-1 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+          className={`flex-1 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
             mobileTab === 'preview'
-              ? 'bg-blue-600 text-white shadow-xs'
-              : 'bg-slate-100 text-slate-700'
+              ? 'bg-stone-900 text-white shadow-xs'
+              : 'bg-stone-100 text-stone-700'
           }`}
         >
           <Eye className="w-4 h-4" />
-          Ver mi Web
+          Vista previa
         </button>
       </div>
 
-      <footer className="bg-white border-t border-slate-200/80 py-3 px-6 text-center text-xs text-slate-500">
-        <p>Makit · Diseño visual en vivo y línea de versiones · Guardado automático</p>
+      <footer className="bg-white border-t border-stone-200 py-2.5 px-6 text-center text-[11px] text-stone-500">
+        <p>Makit Studio · Edición directa, voz y línea de versiones</p>
       </footer>
 
       <PrintCatalogModal

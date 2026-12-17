@@ -4,6 +4,17 @@ export type WorkspaceTab = 'chat' | 'design' | 'catalog' | 'publish'
 
 export type VersionSource = 'init' | 'ai-chat' | 'ai-action' | 'manual' | 'branch'
 
+export type MilestoneGroup =
+  | 'init'
+  | 'identity'
+  | 'hero'
+  | 'style'
+  | 'catalog'
+  | 'sections'
+  | 'contact'
+  | 'branch'
+  | 'mixed'
+
 export type BranchColor = 'violet' | 'orange' | 'emerald' | 'sky' | 'rose'
 
 export type SectionKey =
@@ -154,6 +165,10 @@ export interface ChatMessage {
   targetElement?: SelectedElementKey | 'wholePage'
   appliedChanges?: string[]
   suggestions?: string[]
+  /** Short 1-2 word reusable intent label shown as a DirectGPT action pill */
+  reusableActionLabel?: string
+  /** Optional everyday-Spanish explanation of *why* the change helps the page */
+  learningNote?: string
   versionId?: string
   versionSeq?: number
 }
@@ -165,6 +180,10 @@ export interface VersionNode {
   branchId: string
   label: string
   summary?: string
+  /** Concrete list of changes grouped into this milestone for clear hover inspection */
+  changes?: string[]
+  milestoneGroup?: MilestoneGroup
+  editCount?: number
   source: VersionSource
   targetElement?: SelectedElementKey | 'wholePage'
   snapshot: BranchSiteState

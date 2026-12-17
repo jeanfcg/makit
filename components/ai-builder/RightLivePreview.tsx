@@ -12,11 +12,11 @@ import {
 } from './types'
 import { CatalogIllustration } from './CatalogIllustration'
 import { OrderWhatsAppModal } from './OrderWhatsAppModal'
+import { computeSiteThemeTokens } from './SitePreviewCanvas'
 import {
   buildWhatsAppUrl,
   formatPEN,
   formatWhatsAppDisplay,
-  getContrastTextColor,
   sortAndGroupCatalog
 } from './utils'
 import {
@@ -40,7 +40,6 @@ import {
   Plus,
   ShieldCheck,
   Smartphone,
-  Sparkles,
   Star,
   Trash2,
   Wand2
@@ -205,7 +204,7 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
       if (err instanceof GeminiNotConfiguredError) {
         onOpenKeyModal()
       } else {
-        onShowToast(err instanceof Error ? err.message : 'Error al consultar la IA')
+        onShowToast(err instanceof Error ? err.message : 'No se pudo obtener sugerencias')
       }
     } finally {
       setIsLoadingFloatingAI(false)
@@ -240,9 +239,9 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
     return (
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`absolute ${posClass} bg-slate-950 text-white text-[11px] font-bold px-2.5 py-1.5 rounded-xl shadow-xl flex items-center gap-2 z-30 whitespace-nowrap animate-fadeIn border border-slate-700`}
+        className={`absolute ${posClass} bg-stone-950 text-white text-[11px] font-semibold px-2.5 py-1 rounded-lg shadow-xl flex items-center gap-2 z-30 whitespace-nowrap animate-fadeIn border border-stone-800`}
       >
-        <span className="bg-blue-600 px-1.5 py-0.5 rounded text-[10px]">{label}</span>
+        <span className="bg-white/15 text-white px-1.5 py-0.5 rounded text-[10px]">{label}</span>
 
         {typeof currentText === 'string' && (
           <button
@@ -257,10 +256,10 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
         <button
           type="button"
           onClick={() => onOpenChatForElement(target)}
-          className="text-violet-300 hover:text-violet-200 flex items-center gap-1 cursor-pointer"
-          title="Modificar este bloque desde el chat"
+          className="text-emerald-300 hover:text-emerald-200 flex items-center gap-1 cursor-pointer"
+          title="Modificar este bloque desde la conversación"
         >
-          <MessageSquare className="w-3 h-3" /> Chat
+          <MessageSquare className="w-3 h-3" /> Ajustar
         </button>
 
         {supportsAIWords && (
@@ -356,42 +355,16 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
     options: { interactiveEdit: boolean; compactSplit?: boolean }
   ) => {
     const d = site.design
-    const accentTextColor = getContrastTextColor(d.accentColor)
-    const promoTextColor = getContrastTextColor(site.promoBgColor || d.accentColor)
-
-    const fontClass =
-      d.fontStyle === 'serif'
-        ? 'font-serif'
-        : d.fontStyle === 'display'
-        ? 'font-sans tracking-tight'
-        : d.fontStyle === 'rounded'
-        ? 'font-sans tracking-normal'
-        : 'font-sans'
-
-    const radiusClass =
-      d.cardRadius === 'sharp'
-        ? 'rounded-none'
-        : d.cardRadius === 'medium'
-        ? 'rounded-lg'
-        : d.cardRadius === 'pill'
-        ? 'rounded-3xl'
-        : 'rounded-2xl'
-
-    const spacingClass =
-      d.sectionSpacing === 'compact'
-        ? 'py-4 px-4'
-        : d.sectionSpacing === 'airy'
-        ? 'py-9 px-5 sm:px-7'
-        : 'py-6 px-4 sm:px-6'
-
-    const titleSizeClass =
-      options.compactSplit
-        ? 'text-base'
-        : d.fontScale === 'large'
-        ? 'text-2xl sm:text-3xl'
-        : d.fontScale === 'compact'
-        ? 'text-lg sm:text-xl'
-        : 'text-xl sm:text-2xl'
+    const {
+      accentTextColor,
+      promoTextColor,
+      fontClass,
+      radiusClass,
+      spacingClass,
+      titleSizeClass,
+      cardGridClass,
+      visibleSections
+    } = computeSiteThemeTokens(site, Boolean(options.compactSplit), deviceView)
 
     const { groups } = sortAndGroupCatalog(site.items, site.categories)
     const visibleGroups =
@@ -399,19 +372,9 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
         ? groups.filter((g) => g.category === activeCategoryFilter)
         : groups
 
-    const visibleSections = site.sectionOrder.filter((s) => !site.hiddenSections.includes(s))
     const hiddenOrUnusedSections = SECTION_ADD_OPTIONS.filter(
       (opt) => !visibleSections.includes(opt.key)
     )
-
-    const cardGridClass =
-      options.compactSplit || deviceView === 'mobile' || d.catalogLayout === 'list'
-        ? 'grid-cols-1'
-        : d.catalogLayout === 'grid-3'
-        ? 'grid-cols-1 sm:grid-cols-3'
-        : d.catalogLayout === 'showcase'
-        ? 'grid-cols-1'
-        : 'grid-cols-1 sm:grid-cols-2'
 
     return (
       <div
@@ -1501,29 +1464,29 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
   return (
     <div
       data-gaze-zone="right"
-      className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-xs flex flex-col justify-between h-full"
+      className="bg-white rounded-xl border border-stone-200 p-4 shadow-2xs flex flex-col justify-between h-full"
     >
       {/* PREVIEW TOP BAR */}
-      <div className="space-y-2.5 mb-3">
+      <div className="space-y-2 mb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-extrabold text-slate-900">
+            <h2 className="text-xs font-bold text-stone-900">
               {isSplitCompare
                 ? 'Comparación lado a lado'
                 : isPublished && previewMode === 'customer'
                 ? 'Web Pública (Modo Cliente)'
-                : 'Tu página web en vivo'}
+                : 'Vista previa en vivo'}
             </h2>
 
             {!isSplitCompare && (
-              <div className="flex items-center bg-slate-100 rounded-lg p-0.5 border border-slate-200 text-xs">
+              <div className="flex items-center bg-stone-100 rounded-lg p-0.5 border border-stone-200 text-xs">
                 <button
                   type="button"
                   onClick={() => onSetDeviceView('desktop')}
-                  className={`p-1.5 rounded transition cursor-pointer ${
+                  className={`p-1 rounded transition cursor-pointer ${
                     deviceView === 'desktop'
-                      ? 'bg-white shadow-2xs text-slate-900'
-                      : 'text-slate-500'
+                      ? 'bg-white shadow-2xs text-stone-900'
+                      : 'text-stone-500'
                   }`}
                   title="Vista de Computadora"
                 >
@@ -1532,10 +1495,10 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                 <button
                   type="button"
                   onClick={() => onSetDeviceView('mobile')}
-                  className={`p-1.5 rounded transition cursor-pointer ${
+                  className={`p-1 rounded transition cursor-pointer ${
                     deviceView === 'mobile'
-                      ? 'bg-white shadow-2xs text-slate-900'
-                      : 'text-slate-500'
+                      ? 'bg-white shadow-2xs text-stone-900'
+                      : 'text-stone-500'
                   }`}
                   title="Vista de Celular"
                 >
@@ -1546,17 +1509,17 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
           </div>
 
           {!isSplitCompare && (
-            <div className="flex items-center bg-slate-100 rounded-lg p-0.5 border border-slate-200 text-xs">
+            <div className="flex items-center bg-stone-100 rounded-lg p-0.5 border border-stone-200 text-[11px]">
               <button
                 type="button"
                 onClick={() => onTogglePreviewMode('edit')}
-                className={`px-2.5 py-1 rounded-md font-bold transition cursor-pointer ${
+                className={`px-2.5 py-1 rounded-md font-semibold transition cursor-pointer ${
                   previewMode === 'edit'
-                    ? 'bg-blue-600 text-white shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-stone-900 text-white shadow-2xs'
+                    : 'text-stone-600 hover:text-stone-900'
                 }`}
               >
-                ✏️ Editar directo
+                Modo edición
               </button>
               <button
                 type="button"
@@ -1564,30 +1527,27 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                   onTogglePreviewMode('customer')
                   onSelectElement(null)
                 }}
-                className={`px-2.5 py-1 rounded-md font-bold transition cursor-pointer ${
+                className={`px-2.5 py-1 rounded-md font-semibold transition cursor-pointer ${
                   previewMode === 'customer'
                     ? 'bg-emerald-600 text-white shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    : 'text-stone-600 hover:text-stone-900'
                 }`}
               >
-                👀 Probar como cliente
+                Vista cliente
               </button>
             </div>
           )}
         </div>
 
         {previewMode === 'edit' && !isSplitCompare && (
-          <div className="px-3 py-1.5 rounded-xl bg-blue-50 border border-blue-200 text-xs font-semibold text-blue-900 flex items-center justify-between gap-2">
-            <span className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse shrink-0" />
-              Haz clic en cualquier bloque o texto para editarlo libremente (doble clic para escribir encima).
-            </span>
-          </div>
+          <p className="text-[11px] text-stone-500">
+            Toca cualquier bloque para enfocarlo en la conversación o haz doble clic para editar su texto directo.
+          </p>
         )}
 
         {previewMode === 'customer' && !isSplitCompare && (
-          <div className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-900 flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-600 shrink-0" />
+          <div className="px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-medium text-emerald-900 flex items-center gap-2">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 shrink-0" />
             <span>
               Vista real de tus clientes: prueba los botones para simular un pedido por WhatsApp.
             </span>
@@ -1638,34 +1598,34 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
       ) : (
         /* SINGLE LIVE BROWSER WINDOW */
         <div
-          className={`relative mx-auto w-full transition-all duration-300 rounded-2xl overflow-hidden shadow-sm flex flex-col bg-slate-50 ${
-            deviceView === 'mobile' ? 'max-w-[360px] ring-8 ring-slate-800' : 'w-full'
+          className={`relative mx-auto w-full transition-all duration-300 rounded-xl overflow-hidden shadow-xs flex flex-col bg-stone-50 ${
+            deviceView === 'mobile' ? 'max-w-[360px] ring-8 ring-stone-800' : 'w-full'
           } ${
             previewMode === 'edit'
-              ? 'border-2 border-blue-500 ring-4 ring-blue-100'
+              ? 'border border-stone-300'
               : activeBranchMeta.id !== 'main'
-              ? 'border-2 border-dashed border-orange-500'
-              : 'border-2 border-slate-200'
+              ? 'border-2 border-dashed border-amber-500'
+              : 'border border-stone-200'
           }`}
         >
           {/* Browser Chrome Top */}
-          <div className="bg-slate-100/95 border-b border-slate-200 px-3.5 py-2 flex items-center justify-between gap-2 shrink-0">
+          <div className="bg-stone-100/90 border-b border-stone-200 px-3.5 py-2 flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-1.5">
-              <div className="w-2.5 h-2.5 rounded-full bg-rose-400" />
-              <div className="w-2.5 h-2.5 rounded-full bg-amber-400" />
-              <div className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
+              <div className="w-2 h-2 rounded-full bg-stone-300" />
+              <div className="w-2 h-2 rounded-full bg-stone-300" />
+              <div className="w-2 h-2 rounded-full bg-stone-300" />
             </div>
 
-            <div className="flex-1 max-w-[250px] mx-auto flex items-center justify-center gap-1.5 px-2.5 py-1 bg-white rounded-full border border-slate-200 text-xs font-bold text-slate-700 truncate">
+            <div className="flex-1 max-w-[260px] mx-auto flex items-center justify-center gap-1.5 px-2.5 py-0.5 bg-white rounded-md border border-stone-200 text-[11px] font-medium text-stone-600 truncate">
               <Lock className="w-3 h-3 text-emerald-600 shrink-0" />
               <span className="truncate">{fullDomain}</span>
             </div>
 
             <span
-              className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded border ${
+              className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded border ${
                 activeBranchMeta.id !== 'main'
-                  ? 'text-orange-800 bg-orange-100 border-dashed border-orange-400'
-                  : 'text-violet-800 bg-violet-50 border-violet-200'
+                  ? 'text-amber-800 bg-amber-50 border-amber-300'
+                  : 'text-stone-600 bg-white border-stone-200'
               }`}
             >
               {activeBranchMeta.id !== 'main' && <GitBranch className="w-3 h-3" />}
@@ -1673,17 +1633,17 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
             </span>
           </div>
 
-          {/* Live AI Molding Overlay when Gemini is executing tools */}
+          {/* Live Overlay when Assistant is applying changes */}
           {isAIBuilding && (
             <div className="absolute inset-0 top-9 z-40 bg-white/80 backdrop-blur-xs flex flex-col items-center justify-center p-6 text-center animate-fadeIn">
-              <div className="w-12 h-12 rounded-2xl bg-violet-600 text-white flex items-center justify-center shadow-lg mb-3">
-                <Sparkles className="w-6 h-6 animate-pulse" />
+              <div className="w-10 h-10 rounded-xl bg-stone-900 text-white flex items-center justify-center shadow-md mb-2.5">
+                <Loader2 className="w-5 h-5 animate-spin" />
               </div>
-              <p className="text-sm font-extrabold text-slate-900">
-                La IA está moldeando tu página web...
+              <p className="text-xs font-bold text-stone-900">
+                Aplicando cambios en tu vista previa...
               </p>
-              <span className="text-xs text-slate-600 mt-1">
-                Eligiendo colores, distribución, textos y secciones a tu medida
+              <span className="text-[11px] text-stone-500 mt-0.5">
+                Ajustando estilos, colores y textos al instante
               </span>
             </div>
           )}

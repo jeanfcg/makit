@@ -21,7 +21,7 @@ import {
 } from './rubroConfig'
 import { CatalogIllustration } from './CatalogIllustration'
 import { PriceCalculator } from './PriceCalculator'
-import { MiniChatPanel } from './MiniChatPanel'
+import { FreeHandsControls, MiniChatPanel } from './MiniChatPanel'
 import { getActiveBranch, getCurrentVersionNode } from './versionTree'
 import {
   computeDynamicAudit,
@@ -40,7 +40,6 @@ import {
   improveAllCatalogItemsWithAI,
   improveProductWithAI,
   moldElementOrStyleWithAI,
-  moldInitialSiteWithAI,
   suggestMoreCatalogItemsWithAI
 } from '@/lib/geminiService'
 import {
@@ -55,22 +54,18 @@ import {
   GitBranch,
   Globe,
   ImagePlus,
-  KeyRound,
   Lightbulb,
-  Loader2,
   MapPin,
   MessageSquare,
   MousePointerClick,
   Palette,
   Plus,
   Printer,
-  Redo2,
   Send,
   ShoppingBag,
   Sparkles,
   Star,
   Trash2,
-  Undo2,
   Wand2
 } from 'lucide-react'
 
@@ -81,12 +76,11 @@ interface CenterWizardPanelProps {
   compareLayout: 'split' | 'single'
   compareBranchIds: [string, string]
   fullDomain: string
-  canUndo: boolean
-  canRedo: boolean
   hasAIKey: boolean
   aiBusyLabel: string | null
   aiError: string | null
   focusChatTick: number
+  freeHands: FreeHandsControls
   onSetAIError: (msg: string | null) => void
   onSetAIBusyLabel: (label: string | null) => void
   onSetAIBuilding: (busy: boolean) => void
@@ -119,8 +113,6 @@ interface CenterWizardPanelProps {
   onMoveCatalogItem: (index: number, direction: 'up' | 'down') => void
   onSelectElement: (el: SelectedElementKey | null) => void
   onSelectVersion: (versionId: string) => void
-  onUndo: () => void
-  onRedo: () => void
   onForkWithAISite: (customSite: BranchSiteState, reason: string) => void
   onSwitchBranch: (branchId: string) => void
   onPromoteBranchToMain: (branchId: string) => void
@@ -142,12 +134,11 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
   compareLayout,
   compareBranchIds,
   fullDomain,
-  canUndo,
-  canRedo,
   hasAIKey,
   aiBusyLabel,
   aiError,
   focusChatTick,
+  freeHands,
   onSetAIError,
   onSetAIBusyLabel,
   onSetAIBuilding,
@@ -164,8 +155,6 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
   onMoveCatalogItem,
   onSelectElement,
   onSelectVersion,
-  onUndo,
-  onRedo,
   onForkWithAISite,
   onSwitchBranch,
   onPromoteBranchToMain,
@@ -248,32 +237,13 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
     }
   }
 
-  const handleMoldInitialSite = () => {
-    runAIAction(
-      'Creando el diseño inicial de tu página...',
-      async () => {
-        const res = await moldInitialSiteWithAI(activeSite)
-        onCommitSiteVersion(res.branch, {
-          label: activeSite.businessName.trim()
-            ? `Base: ${activeSite.businessName.trim().slice(0, 18)}`
-            : 'Diseño inicial',
-          summary: res.appliedLabels.join(', '),
-          source: 'ai-action',
-          target: 'heroTitle'
-        })
-        onShowToast('✨ Diseño inicial listo · Personalízalo en el chat o agrega productos')
-      },
-      true
-    )
-  }
-
   const handleMoldElementOrPage = (
     target: SelectedElementKey | 'wholePage',
     intent: string,
     label: string
   ) => {
     runAIAction(
-      `Aplicando diseño IA: "${label}"...`,
+      `Aplicando "${label}" en tu vista previa...`,
       async () => {
         const res = await moldElementOrStyleWithAI({
           branch: activeSite,
@@ -281,15 +251,15 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
           intent
         })
         onCommitSiteVersion(res.branch, {
-          label: `IA: ${label}`.slice(0, 28),
+          label: label.slice(0, 28),
           summary: res.appliedLabels.join(', '),
           source: 'ai-action',
           target: target === 'wholePage' ? 'heroTitle' : target
         })
         onShowToast(
           res.appliedLabels.length > 0
-            ? `✨ IA actualizó: ${res.appliedLabels.join(', ')}`
-            : '✨ Diseño actualizado con IA'
+            ? `Actualizado: ${res.appliedLabels.join(', ')}`
+            : 'Diseño actualizado en vivo'
         )
       },
       target === 'wholePage'
@@ -309,7 +279,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
   }
 
   const handleImproveItemWithAI = (index: number, item: CatalogItem, intent: string) => {
-    runAIAction('Mejorando texto de tu producto con IA...', async () => {
+    runAIAction('Mejorando texto de tu producto...', async () => {
       const improved = await improveProductWithAI({
         item,
         intent,
@@ -323,9 +293,9 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
           badge: improved.badge ? improved.badge : item.badge
         },
         true,
-        `IA mejoró: ${improved.name || item.name}`
+        `Mejorado: ${improved.name || item.name}`
       )
-      onShowToast('✨ Ítem mejorado con IA')
+      onShowToast('Texto actualizado')
     })
   }
 
@@ -337,15 +307,15 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
           const found = updates.find((u) => u.id === it.id)
           return found ? { ...it, description: found.description } : it
         })
-        onUpdateDraftFields({ items: nextItems }, 'Catálogo pulido con IA')
-        onShowToast('✨ Todo tu catálogo fue mejorado con IA')
+        onUpdateDraftFields({ items: nextItems }, 'Catálogo pulido')
+        onShowToast('Descripciones del catálogo actualizadas')
       }
     })
   }
 
   const handleAnalyzePhotoWithAI = (index: number, imageDataUrl: string) => {
     if (!imageDataUrl.startsWith('data:image/')) return
-    runAIAction('Observando tu foto con IA para redactar los datos...', async () => {
+    runAIAction('Analizando tu foto para completar los datos...', async () => {
       const detected = await analyzeProductImageWithAI({
         imageDataUrl,
         branch: activeSite
@@ -367,12 +337,12 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
       onCommitSiteVersion(
         { ...activeSite, categories: nextCats, items: nextItems },
         {
-          label: `Foto IA: ${detected.name.slice(0, 18)}`,
+          label: `Foto: ${detected.name.slice(0, 18)}`,
           source: 'ai-action',
           target: activeSite.items[index] ? `item:${activeSite.items[index].id}` : 'catalogSection'
         }
       )
-      onShowToast('📸 ¡Foto analizada! Nombre, precio y descripción completados')
+      onShowToast('Foto procesada: nombre, precio y descripción completados')
     })
   }
 
@@ -385,7 +355,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
 
   const handleCreateAlternativeWithAI = (direction: string) => {
     runAIAction(
-      'Creando nueva rama con estilo alternativo IA...',
+      'Creando nueva rama con estilo alternativo...',
       async () => {
         const alt = await generateAlternativeBranchWithAI({
           principalBranch: activeSite,
@@ -406,7 +376,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
     const siteB = project.versions[branchB.headVersionId]?.snapshot
     if (!siteA || !siteB) return
 
-    runAIAction('Analizando ambas versiones con Gemini IA...', async () => {
+    runAIAction('Analizando ambas versiones...', async () => {
       const verdict = await compareBranchesWithAI({
         branchA: siteA,
         branchB: siteB,
@@ -418,7 +388,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
   }
 
   const handleAutoCompleteAudit = () => {
-    runAIAction('Completando textos faltantes con IA...', async () => {
+    runAIAction('Completando textos faltantes...', async () => {
       const fixed = await completeMissingAuditWithAI(activeSite)
       const updatedItems = activeSite.items.map((item) => {
         const found = fixed.itemDescriptions?.find((d) => d.id === item.id)
@@ -431,9 +401,9 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
           heroSubtitle: activeSite.heroSubtitle.trim() || fixed.heroSubtitle || '',
           items: updatedItems
         },
-        'Faltantes completados IA'
+        'Textos completados'
       )
-      onShowToast('✨ Faltantes completados con IA')
+      onShowToast('Textos faltantes completados')
     })
   }
 
@@ -531,8 +501,8 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
       onSubmit={handleDockedChatSubmit}
       className="mt-4 pt-3 border-t border-slate-200/80 flex items-center gap-2"
     >
-      <div className="flex-1 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-violet-50/70 border border-violet-200 focus-within:ring-2 focus-within:ring-violet-500">
-        <MessageSquare className="w-3.5 h-3.5 text-violet-600 shrink-0" />
+      <div className="flex-1 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-stone-50 border border-stone-200 focus-within:ring-2 focus-within:ring-stone-900/15">
+        <MessageSquare className="w-3.5 h-3.5 text-stone-500 shrink-0" />
         <input
           type="text"
           value={quickDockedChat}
@@ -540,16 +510,16 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
           disabled={Boolean(aiBusyLabel)}
           placeholder={
             selectedElement
-              ? `Escribe qué cambiar en ${getSelectedElementDisplayLabel(selectedElement, activeSite)}...`
-              : 'Escribe un cambio rápido en el chat...'
+              ? `Pide un ajuste en ${getSelectedElementDisplayLabel(selectedElement, activeSite)}...`
+              : 'Pide cualquier cambio por escrito...'
           }
-          className="w-full text-xs font-medium bg-transparent text-slate-800 placeholder:text-slate-500 focus:outline-none"
+          className="w-full text-xs font-medium bg-transparent text-stone-800 placeholder:text-stone-400 focus:outline-none"
         />
       </div>
       <button
         type="submit"
         disabled={!quickDockedChat.trim() || Boolean(aiBusyLabel)}
-        className="px-3 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-45 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer shrink-0"
+        className="px-3 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:opacity-45 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer shrink-0"
       >
         <Send className="w-3.5 h-3.5" />
       </button>
@@ -559,100 +529,71 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
   return (
     <div
       data-gaze-zone="center"
-      className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-xs flex flex-col justify-between h-full"
+      className="bg-white rounded-xl border border-stone-200 p-4 shadow-2xs flex flex-col justify-between h-full"
     >
-      <div className="space-y-4">
-        {/* WORKSPACE HEADER */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-violet-600 to-indigo-600 text-white flex items-center justify-center shadow-xs">
-              <Sparkles className="w-4 h-4" />
-            </div>
+      <div className="space-y-3 flex-1 flex flex-col">
+        {/* CALM STUDIO HEADER + CONTEXTUAL DRAWER TRIGGERS */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-stone-100">
+          {!project.compareMode && project.activeTab !== 'chat' ? (
+            <button
+              type="button"
+              onClick={() => onSwitchTab('chat')}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-semibold transition cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Volver al acompañante
+            </button>
+          ) : (
             <div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-extrabold text-slate-900">Asistente de Diseño</span>
-                <button
-                  type="button"
-                  onClick={onOpenKeyModal}
-                  className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border transition cursor-pointer ${
-                    hasAIKey
-                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                      : 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
-                  }`}
-                >
-                  <KeyRound className="w-3 h-3" />
-                  {hasAIKey ? 'Gemini Activo' : 'Conectar Gemini'}
-                </button>
-              </div>
-              <p className="text-[11px] text-slate-500">
-                {activeBranch.name} · v{currentVersionNode.seq} ({currentVersionNode.label})
+              <h1 className="text-xs font-bold text-stone-900 tracking-tight">
+                Acompañante de diseño
+              </h1>
+              <p className="text-[11px] text-stone-500">
+                {activeBranch.name} · v{currentVersionNode.seq} · {currentVersionNode.label}
               </p>
             </div>
-          </div>
+          )}
 
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onUndo}
-              disabled={!canUndo}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 disabled:opacity-40 text-xs font-bold transition cursor-pointer"
-              title="Volver a versión anterior (Ctrl+Z)"
-            >
-              <Undo2 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Anterior</span>
-            </button>
-            <button
-              type="button"
-              onClick={onRedo}
-              disabled={!canRedo}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 disabled:opacity-40 text-xs font-bold transition cursor-pointer"
-              title="Ir a versión siguiente (Ctrl+Y)"
-            >
-              <Redo2 className="w-3.5 h-3.5" />
-            </button>
-          </div>
+          {!project.compareMode && (
+            <div className="flex items-center gap-1">
+              {(
+                [
+                  { id: 'catalog', label: `Catálogo (${items.length})`, icon: ShoppingBag },
+                  { id: 'design', label: 'Ajustes', icon: Palette },
+                  {
+                    id: 'publish',
+                    label: project.isPublished ? 'En línea' : 'Compartir',
+                    icon: Globe
+                  }
+                ] as {
+                  id: Exclude<WorkspaceTab, 'chat'>
+                  label: string
+                  icon: React.ComponentType<{ className?: string }>
+                }[]
+              ).map((drawer) => {
+                const Icon = drawer.icon
+                const isOpen = project.activeTab === drawer.id
+                return (
+                  <button
+                    key={drawer.id}
+                    type="button"
+                    onClick={() => onSwitchTab(isOpen ? 'chat' : drawer.id)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition cursor-pointer ${
+                      isOpen
+                        ? 'bg-stone-900 text-white border-stone-900'
+                        : 'bg-white hover:bg-stone-50 text-stone-600 border-stone-200'
+                    }`}
+                  >
+                    <Icon className="w-3 h-3 shrink-0" />
+                    <span>{drawer.label}</span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
         </div>
 
-        {/* FLUID NON-LINEAR WORKSPACE TABS (NO RIGID STEPS) */}
-        {!project.compareMode && (
-          <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200/80">
-            {(
-              [
-                { id: 'chat', label: 'Chat', icon: MessageSquare },
-                { id: 'catalog', label: `Catálogo (${items.length})`, icon: ShoppingBag },
-                { id: 'design', label: 'Diseño', icon: Palette },
-                { id: 'publish', label: project.isPublished ? 'En línea' : 'Publicar', icon: Globe }
-              ] as { id: WorkspaceTab; label: string; icon: React.ComponentType<{ className?: string }> }[]
-            ).map((tab) => {
-              const Icon = tab.icon
-              const active = project.activeTab === tab.id
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => onSwitchTab(tab.id)}
-                  className={`py-2 px-1.5 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1 transition cursor-pointer truncate ${
-                    active
-                      ? 'bg-white text-violet-800 shadow-2xs border border-slate-200/80'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{tab.label}</span>
-                </button>
-              )
-            })}
-          </div>
-        )}
-
-        {/* AI Busy / Error Feedback */}
-        {aiBusyLabel && (
-          <div className="p-2.5 rounded-xl bg-violet-50 border border-violet-200 text-violet-900 text-xs font-bold flex items-center gap-2 animate-fadeIn">
-            <Loader2 className="w-4 h-4 animate-spin text-violet-600 shrink-0" />
-            <span>{aiBusyLabel}</span>
-          </div>
-        )}
-
+        {/* Error Feedback */}
         {aiError && (
           <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs font-medium flex items-start justify-between gap-2 animate-fadeIn">
             <span>{aiError}</span>
@@ -809,26 +750,25 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
             TAB 1: CHAT IA + SELECCIÓN CONTEXTUAL + BASE GUIADA
            ============================================================ */}
         {!project.compareMode && project.activeTab === 'chat' && (
-          <MiniChatPanel
-            site={activeSite}
-            messages={activeBranch.messages}
-            selectedElement={selectedElement}
-            hasAIKey={hasAIKey}
-            aiBusyLabel={aiBusyLabel}
-            focusChatTick={focusChatTick}
-            onOpenKeyModal={onOpenKeyModal}
-            onSendChatMessage={onSendChatMessage}
-            onMoldInitialSite={handleMoldInitialSite}
-            onUpdateDraftFields={onUpdateDraftFields}
-            onCommitDraft={onCommitDraft}
-            onUpdateDesignDirect={onUpdateDesignDirect}
-            onUpdateCatalogItem={onUpdateCatalogItem}
-            onSelectElement={onSelectElement}
-            onSelectVersion={onSelectVersion}
-            onSwitchTab={onSwitchTab}
-            onShowToast={onShowToast}
-            onSetAIError={onSetAIError}
-          />
+          <div className="flex-1">
+            <MiniChatPanel
+              site={activeSite}
+              messages={activeBranch.messages}
+              selectedElement={selectedElement}
+              isPublished={project.isPublished}
+              hasAIKey={hasAIKey}
+              aiBusyLabel={aiBusyLabel}
+              focusChatTick={focusChatTick}
+              freeHands={freeHands}
+              onOpenKeyModal={onOpenKeyModal}
+              onSendChatMessage={onSendChatMessage}
+              onSelectElement={onSelectElement}
+              onSelectVersion={onSelectVersion}
+              onOpenDrawer={(tab) => onSwitchTab(tab)}
+              onShowToast={onShowToast}
+              onSetAIError={onSetAIError}
+            />
+          </div>
         )}
 
         {/* ============================================================
@@ -842,7 +782,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                   Tu lista de {activeSite.itemPlural}
                 </h1>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Agrega tus {activeSite.itemPlural} reales. Si subes una foto, la IA puede redactar el nombre y descripción.
+                  Agrega tus {activeSite.itemPlural} reales. Si subes una foto, completamos nombre y descripción automáticamente.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -878,7 +818,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                     Tu catálogo está listo para tus propios {activeSite.itemPlural}
                   </p>
                   <p className="text-xs text-slate-500 max-w-md mx-auto">
-                    Crea uno desde cero o sube una foto de lo que vendes para que la IA te ayude a describirlo.
+                    Crea uno desde cero o sube una foto de lo que vendes para describirlo automáticamente.
                   </p>
                 </div>
 
@@ -901,7 +841,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                     className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white hover:bg-violet-50 border border-violet-200 text-violet-800 text-xs font-bold cursor-pointer"
                   >
                     <Lightbulb className="w-3.5 h-3.5 text-violet-600" />
-                    Pedir ideas de ejemplo a la IA
+                    Ver ideas de ejemplo
                   </button>
                 </div>
               </div>
@@ -2020,7 +1960,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                               key={idx}
                               type="button"
                               onClick={() => {
-                                const label = `IA: ${getSelectedElementDisplayLabel(selectedElement, activeSite)}`
+                                const label = `Ajuste: ${getSelectedElementDisplayLabel(selectedElement, activeSite)}`
                                 if (selectedElement === 'brand')
                                   onUpdateDraftFields({ businessName: suggestion }, label)
                                 if (selectedElement === 'promoBanner')
