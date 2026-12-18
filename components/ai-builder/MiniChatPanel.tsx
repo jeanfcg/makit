@@ -130,7 +130,9 @@ export const MiniChatPanel: React.FC<MiniChatPanelProps> = ({
   }, [focusChatTick])
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+    if (messages.length > 0 || aiBusyLabel) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+    }
   }, [messages.length, aiBusyLabel])
 
   useEffect(() => {

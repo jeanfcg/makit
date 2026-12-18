@@ -345,8 +345,8 @@ export const SitePreviewCanvas: React.FC<SitePreviewCanvasProps> = ({
                           <span className="text-[10px] font-bold uppercase tracking-wider opacity-60">
                             Catálogo
                           </span>
-                          <span className={`${headingFontClass} text-lg font-bold`} style={{ color: d.accentColor }}>
-                            {site.items.length} {site.itemPlural}
+                          <span className="font-sans tabular-nums text-lg font-extrabold" style={{ color: d.accentColor }}>
+                            {site.items.length} <span className="text-xs font-bold">{site.itemPlural}</span>
                           </span>
                         </div>
                         <div

@@ -1194,8 +1194,8 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                             <span className="text-[10px] font-bold uppercase tracking-wider opacity-55">
                               Catálogo
                             </span>
-                            <span className={`${headingFontClass} text-base font-bold`} style={{ color: d.accentColor }}>
-                              {site.items.length} {site.itemPlural}
+                            <span className="font-sans tabular-nums text-base font-extrabold" style={{ color: d.accentColor }}>
+                              {site.items.length} <span className="text-xs font-bold">{site.itemPlural}</span>
                             </span>
                           </div>
                           <div
