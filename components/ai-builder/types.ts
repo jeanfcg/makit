@@ -26,7 +26,7 @@ export type SectionKey =
   | 'testimonials'
   | 'contact'
 
-export type HeroLayout = 'centered' | 'split-left' | 'banner-card' | 'minimal'
+export type HeroLayout = 'bento-hero' | 'split-left' | 'centered' | 'banner-card' | 'minimal'
 
 export type CatalogLayout = 'grid-2' | 'list' | 'grid-3' | 'showcase'
 
@@ -39,6 +39,17 @@ export type FontStyle = 'sans' | 'serif' | 'display' | 'rounded'
 export type FontScale = 'compact' | 'normal' | 'large'
 
 export type SectionSpacing = 'compact' | 'normal' | 'airy'
+
+export interface SectionDimensions {
+  heroHeightPx?: number
+  heroMediaWidthPct?: number
+  heroImageHeightPx?: number
+  highlightsHeightPx?: number
+  catalogHeightPx?: number
+  storyHeightPx?: number
+  testimonialsHeightPx?: number
+  contactHeightPx?: number
+}
 
 export type PreviewMode = 'edit' | 'customer'
 
@@ -105,6 +116,7 @@ export interface DesignTokens {
   cardStyle: CardStyle
   sectionSpacing: SectionSpacing
   cardElevation: boolean
+  sectionDimensions?: SectionDimensions
 }
 
 export interface BranchSiteState {

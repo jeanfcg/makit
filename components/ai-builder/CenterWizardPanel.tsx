@@ -17,8 +17,10 @@ import {
 import {
   CURATED_COLORS,
   DEFAULT_PAYMENT_OPTIONS,
-  GALLERY_ICONS
+  GALLERY_ICONS,
+  SAASPO_DESIGN_PRESETS
 } from './rubroConfig'
+import { WebPhotoResult, searchWebPhotos } from '@/lib/imageSearch'
 import { CatalogIllustration } from './CatalogIllustration'
 import { PriceCalculator } from './PriceCalculator'
 import { FreeHandsControls, MiniChatPanel } from './MiniChatPanel'
@@ -59,6 +61,7 @@ import {
   Palette,
   Plus,
   Printer,
+  Search,
   Send,
   ShoppingBag,
   Sparkles,
@@ -163,8 +166,11 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
 
   const [elementAISuggestions, setElementAISuggestions] = useState<string[]>([])
   const [catalogAISuggestions, setCatalogAISuggestions] = useState<
-    { name: string; price: number; description: string; category: string; emoji: string }[]
+    { name: string; price: number; description: string; category: string; emoji: string; image?: string }[]
   >([])
+  const [webPhotoQuery, setWebPhotoQuery] = useState('')
+  const [webPhotos, setWebPhotos] = useState<WebPhotoResult[]>([])
+  const [searchingWebPhotos, setSearchingWebPhotos] = useState(false)
   const [aiLaunchMessage, setAiLaunchMessage] = useState<string | null>(null)
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
@@ -257,6 +263,18 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
       })
       setElementAISuggestions(options)
     })
+  }
+
+  const handleSearchCatalogWebPhotos = async () => {
+    const q = (webPhotoQuery.trim() || currentItem?.name || activeSite.businessConcept || 'product').trim()
+    setSearchingWebPhotos(true)
+    try {
+      const list = await searchWebPhotos(q, 4)
+      setWebPhotos(list)
+      if (list.length === 0) onShowToast('No se encontraron fotos; prueba con otra palabra.')
+    } finally {
+      setSearchingWebPhotos(false)
+    }
   }
 
   const handleImproveItemWithAI = (index: number, item: CatalogItem, intent: string) => {
@@ -1058,6 +1076,54 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                           Subir foto
                         </button>
 
+                        <div className="w-full space-y-1.5 pt-1">
+                          <div className="flex gap-1">
+                            <input
+                              type="text"
+                              value={webPhotoQuery}
+                              onChange={(e) => setWebPhotoQuery(e.target.value)}
+                              onKeyDown={(e) => e.key === 'Enter' && void handleSearchCatalogWebPhotos()}
+                              placeholder="Foto de internet..."
+                              className="min-w-0 flex-1 px-2 py-1 text-[11px] rounded-lg border border-slate-200"
+                            />
+                            <button
+                              type="button"
+                              disabled={searchingWebPhotos}
+                              onClick={() => void handleSearchCatalogWebPhotos()}
+                              className="px-2 py-1 rounded-lg bg-slate-900 text-white text-[10px] font-bold cursor-pointer shrink-0"
+                            >
+                              {searchingWebPhotos ? '...' : <Search className="w-3 h-3" />}
+                            </button>
+                          </div>
+                          {webPhotos.length > 0 && (
+                            <div className="grid grid-cols-2 gap-1">
+                              {webPhotos.map((ph) => (
+                                <button
+                                  key={ph.url}
+                                  type="button"
+                                  onClick={() =>
+                                    onUpdateCatalogItem(
+                                      safeIndex,
+                                      { image: ph.url },
+                                      true,
+                                      `Foto web: ${currentItem.name}`
+                                    )
+                                  }
+                                  className="h-11 rounded-lg overflow-hidden border border-slate-200 hover:border-slate-900 cursor-pointer"
+                                >
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={ph.thumbUrl}
+                                    alt={ph.title}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover"
+                                  />
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
                         {currentItem.image.startsWith('data:image/') && (
                           <button
                             type="button"
@@ -1152,7 +1218,15 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                          <span>{sug.emoji}</span>
+                          {sug.image ? (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img
+                              src={sug.image}
+                              alt={sug.name}
+                              referrerPolicy="no-referrer"
+                              className="w-7 h-7 rounded object-cover shrink-0 border border-slate-200"
+                            />
+                          ) : null}
                           <span className="text-xs font-extrabold text-slate-900 truncate">
                             {sug.name}
                           </span>
@@ -1170,7 +1244,7 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                             price: sug.price,
                             description: sug.description,
                             category: sug.category,
-                            image: `emoji:${sug.emoji || '✨'}`
+                            image: sug.image || `emoji:${sug.emoji || '✨'}`
                           })
                           setCatalogAISuggestions((prev) => prev.filter((_, idx) => idx !== i))
                           setActiveItemIndex(items.length)
@@ -1205,6 +1279,62 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
 
             {!selectedElement ? (
               <div className="space-y-4">
+                {/* Saaspo-Inspired Curated Visual Systems (1-Click Instant Switch) */}
+                <div className="p-3.5 rounded-2xl border border-stone-200 bg-white space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-stone-900">
+                      Direcciones visuales modernas (estilo Saaspo)
+                    </span>
+                    <span className="text-[10px] font-semibold text-stone-500">
+                      1 clic, 100% personalizable
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {SAASPO_DESIGN_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => {
+                          onCommitSiteVersion(
+                            {
+                              ...activeSite,
+                              promoBgColor: preset.promoBgColor || activeSite.promoBgColor,
+                              design: {
+                                ...activeSite.design,
+                                ...preset.design
+                              }
+                            },
+                            {
+                              label: `Estilo: ${preset.name}`,
+                              source: 'manual',
+                              target: 'heroSection'
+                            }
+                          )
+                          onShowToast(`Estilo aplicado: ${preset.name}`)
+                        }}
+                        className="p-2.5 rounded-xl border border-stone-200 hover:border-stone-900 text-left transition cursor-pointer bg-stone-50/50 hover:bg-stone-50"
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <span className="text-xs font-bold text-stone-900">{preset.name}</span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <span
+                              className="w-3 h-3 rounded-full border border-black/10"
+                              style={{ backgroundColor: preset.design.pageBg }}
+                            />
+                            <span
+                              className="w-3 h-3 rounded-full border border-black/10"
+                              style={{ backgroundColor: preset.design.accentColor }}
+                            />
+                          </div>
+                        </div>
+                        <p className="text-[10px] text-stone-500 leading-snug line-clamp-2">
+                          {preset.tagline}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 {/* 1-Click AI Full Style Directions + Fork alternative */}
                 <div className="p-3.5 rounded-2xl border border-violet-200 bg-violet-50/50 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1334,11 +1464,12 @@ export const CenterWizardPanel: React.FC<CenterWizardPanelProps> = ({
                     <span className="block text-xs font-bold text-slate-700 mb-1.5">
                       Distribución de portada
                     </span>
-                    <div className="grid grid-cols-4 gap-1.5">
+                    <div className="grid grid-cols-5 gap-1.5">
                       {(
                         [
+                          { id: 'bento-hero', label: 'Bento' },
+                          { id: 'split-left', label: 'Dividida' },
                           { id: 'centered', label: 'Centrada' },
-                          { id: 'split-left', label: 'Con foto' },
                           { id: 'banner-card', label: 'Tarjeta' },
                           { id: 'minimal', label: 'Minimal' }
                         ] as { id: HeroLayout; label: string }[]

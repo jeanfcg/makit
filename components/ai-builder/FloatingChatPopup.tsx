@@ -3,7 +3,7 @@
 import React from 'react'
 import { BranchSiteState, ChatMessage, SelectedElementKey, WorkspaceTab } from './types'
 import { FreeHandsControls, MiniChatPanel } from './MiniChatPanel'
-import { MessageCircle, Mic, MicOff, Minimize2, Volume2 } from 'lucide-react'
+import { MessageCircle, Mic, MicOff, Minimize2, Volume2, VolumeX } from 'lucide-react'
 
 interface FloatingChatPopupProps {
   isOpen: boolean
@@ -64,20 +64,61 @@ export const FloatingChatPopup: React.FC<FloatingChatPopupProps> = ({
           <button
             type="button"
             onClick={freeHands.onToggle}
-            className={`w-12 h-12 rounded-full shadow-xl border flex items-center justify-center transition cursor-pointer ${
+            className={`h-11 px-3.5 rounded-full shadow-xl border inline-flex items-center gap-2 text-xs font-bold transition cursor-pointer ${
               freeHands.isActive
                 ? 'bg-emerald-600 border-emerald-500 text-white animate-pulse'
                 : 'bg-white border-stone-200 text-stone-800 hover:bg-stone-50'
             }`}
-            title={freeHands.isActive ? 'Pausar Manos Libres' : 'Activar voz (Manos Libres)'}
+            title={
+              freeHands.isActive
+                ? 'Micrófono encendido (Manos Libres) · Clic para pausar tu voz'
+                : 'Encender micrófono para dictar comandos (Manos Libres)'
+            }
           >
             {freeHands.isActive ? (
-              <Mic className="w-5 h-5" />
+              <Mic className="w-4 h-4 shrink-0" />
             ) : (
-              <MicOff className="w-5 h-5" />
+              <MicOff className="w-4 h-4 shrink-0 text-stone-500" />
             )}
+            <span>{freeHands.isActive ? 'Escuchando...' : 'Manos libres'}</span>
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={
+            freeHands.status === 'speaking'
+              ? freeHands.onStopSpeaking
+              : freeHands.onToggleSpeakFeedback
+          }
+          className={`h-11 px-3 rounded-full shadow-xl border inline-flex items-center gap-1.5 text-[11px] font-bold transition cursor-pointer ${
+            freeHands.status === 'speaking'
+              ? 'bg-amber-500 border-amber-400 text-stone-950 animate-pulse'
+              : freeHands.speakFeedback
+              ? 'bg-white border-stone-200 text-stone-800 hover:bg-stone-50'
+              : 'bg-stone-100 border-stone-200 text-stone-500 hover:text-stone-800'
+          }`}
+          title={
+            freeHands.status === 'speaking'
+              ? 'La asistente IA está hablando · Clic para callar ahora'
+              : freeHands.speakFeedback
+              ? 'Audio de la IA encendido · Clic para silenciar las respuestas habladas'
+              : 'Audio de la IA silenciado · Clic para que la IA hable'
+          }
+        >
+          {freeHands.speakFeedback ? (
+            <Volume2 className="w-4 h-4 shrink-0 text-emerald-600" />
+          ) : (
+            <VolumeX className="w-4 h-4 shrink-0" />
+          )}
+          <span className="hidden sm:inline">
+            {freeHands.status === 'speaking'
+              ? 'Callar IA'
+              : freeHands.speakFeedback
+              ? 'Audio IA'
+              : 'IA muda'}
+          </span>
+        </button>
 
         <button
           type="button"

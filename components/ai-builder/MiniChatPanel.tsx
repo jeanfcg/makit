@@ -70,24 +70,24 @@ interface MiniChatPanelProps {
 
 const STARTER_EXAMPLES = [
   {
-    title: 'Pastelería o cafetería',
+    title: 'Pastelería o cafetería (Bento cálido)',
     prompt:
-      'Tengo una pastelería artesanal, quiero una página acogedora con tonos cálidos y botones claros para pedir por WhatsApp.'
+      'Tengo una pastelería y cafetería artesanal. Usa distribución bento-hero moderna con fotos reales de internet, paleta crema cálida, sección de historia y botones claros a WhatsApp.'
   },
   {
-    title: 'Ropa o accesorios',
+    title: 'Ropa o accesorios (Minimal suizo)',
     prompt:
-      'Vendo ropa urbana y accesorios, quiero un diseño limpio y moderno que resalte mis prendas.'
+      'Vendo ropa urbana y accesorios. Aplica un diseño minimalista moderno con grilla limpia, foto real de tienda de moda, catálogo de 3 columnas e historia de marca.'
   },
   {
-    title: 'Barbería o estética',
+    title: 'Barbería o estética (Noir elegante)',
     prompt:
-      'Tengo una barbería y estudio de estética, busca un estilo elegante para mostrar mis servicios y horarios.'
+      'Tengo una barbería y estudio de estética. Diseña una web en estilo oscuro elegante con acento esmeralda, distribución bento-hero y foto real de barbería.'
   },
   {
-    title: 'Comida o menú diario',
+    title: 'Comida o menú diario (Vitrina directa)',
     prompt:
-      'Preparo almuerzos y comida criolla, necesito una página apetitosa y directa para recibir pedidos rápidos.'
+      'Preparo almuerzos y comida criolla. Arma un escaparate apetitoso con fotografía real de gastronomía, tarjetas destacadas y pedido rápido por WhatsApp.'
   }
 ]
 
@@ -305,10 +305,10 @@ export const MiniChatPanel: React.FC<MiniChatPanelProps> = ({
               <div className="min-w-0">
                 <span className="block text-xs font-semibold leading-tight">
                   {freeHands.status === 'speaking'
-                    ? 'Hablando contigo...'
+                    ? 'Asistente hablando...'
                     : freeHands.isActive
-                    ? 'Manos Libres activo'
-                    : 'Voz y Manos Libres'}
+                    ? 'Micrófono activo (Manos Libres)'
+                    : 'Control por voz y Audio IA'}
                 </span>
                 <span
                   className={`block text-[10px] truncate ${
@@ -316,14 +316,12 @@ export const MiniChatPanel: React.FC<MiniChatPanelProps> = ({
                   }`}
                 >
                   {freeHands.status === 'speaking'
-                    ? 'Explicando los cambios en voz alta'
+                    ? 'Reproduciendo explicación en audio'
                     : freeHands.isActive
                     ? freeHands.status === 'processing'
                       ? 'Interpretando tu pedido...'
-                      : 'Habla natural para editar o navegar versiones'
-                    : freeHands.speakFeedback
-                    ? 'Asistente con voz activa · Activa el micrófono si prefieres dictar'
-                    : 'Dicta cambios mirando tu web sin tocar el teclado'}
+                      : 'Di tus cambios · envía tras 3 s de pausa'
+                    : 'Micrófono = tú hablas · Audio IA = ella responde'}
                 </span>
               </div>
             </button>
@@ -335,13 +333,13 @@ export const MiniChatPanel: React.FC<MiniChatPanelProps> = ({
                   onClick={freeHands.onStopSpeaking}
                   className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
                     freeHands.isActive
-                      ? 'bg-emerald-500/25 hover:bg-emerald-500/35 text-emerald-200 border border-emerald-400/40'
-                      : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'
+                      ? 'bg-amber-400/25 hover:bg-amber-400/35 text-amber-200 border border-amber-400/40'
+                      : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300'
                   }`}
-                  title="Detener lectura actual"
+                  title="Callar la lectura actual de la IA"
                 >
                   <Volume2 className="w-3 h-3 animate-pulse" />
-                  <span>Detener voz</span>
+                  <span>Callar IA</span>
                 </button>
               ) : (
                 <button
@@ -358,19 +356,19 @@ export const MiniChatPanel: React.FC<MiniChatPanelProps> = ({
                   }`}
                   title={
                     freeHands.speakFeedback
-                      ? 'La asistente lee sus respuestas en voz alta (clic para silenciar)'
-                      : 'Respuestas en silencio (clic para que la asistente hable)'
+                      ? 'Audio de la IA encendido (clic para silenciar a la asistente)'
+                      : 'Audio de la IA silenciado (clic para escuchar respuestas de la asistente)'
                   }
                 >
                   {freeHands.speakFeedback ? (
                     <>
                       <Volume2 className="w-3 h-3 text-emerald-500" />
-                      <span>Voz</span>
+                      <span>Audio IA: Sí</span>
                     </>
                   ) : (
                     <>
                       <VolumeX className="w-3 h-3" />
-                      <span>Mudo</span>
+                      <span>Audio IA: No</span>
                     </>
                   )}
                 </button>
@@ -380,13 +378,28 @@ export const MiniChatPanel: React.FC<MiniChatPanelProps> = ({
                 type="button"
                 onClick={freeHands.onToggle}
                 disabled={!freeHands.isSupported}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer disabled:opacity-40 ${
+                title={
                   freeHands.isActive
-                    ? 'bg-white/15 hover:bg-white/25 text-white'
+                    ? 'Pausar tu micrófono de dictado'
+                    : 'Encender tu micrófono (Manos Libres) para hablar'
+                }
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer disabled:opacity-40 ${
+                  freeHands.isActive
+                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
                     : 'bg-stone-900 hover:bg-stone-800 text-white'
                 }`}
               >
-                {freeHands.isActive ? 'Pausar mic' : 'Hablar'}
+                {freeHands.isActive ? (
+                  <>
+                    <MicOff className="w-3 h-3" />
+                    <span>Pausar Mic</span>
+                  </>
+                ) : (
+                  <>
+                    <Mic className="w-3 h-3" />
+                    <span>Manos libres</span>
+                  </>
+                )}
               </button>
             </div>
           </div>

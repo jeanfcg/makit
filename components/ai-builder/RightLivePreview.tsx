@@ -6,6 +6,7 @@ import {
   CatalogItem,
   DeviceViewport,
   PreviewMode,
+  SectionDimensions,
   SectionKey,
   SelectedElementKey,
   VersionBranch
@@ -40,11 +41,14 @@ import {
   MessageCircle,
   MessageSquare,
   Monitor,
+  MoveHorizontal,
+  MoveVertical,
   Palette,
   Pencil,
   Plus,
   ShieldCheck,
   ShoppingBag,
+  SlidersHorizontal,
   Smartphone,
   Sparkles,
   Star,
@@ -132,6 +136,8 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
   onShowToast
 }) => {
   const [hoveredElement, setHoveredElement] = useState<SelectedElementKey | null>(null)
+  const [detailPopoverElement, setDetailPopoverElement] =
+    useState<SelectedElementKey | null>(null)
   const [inlineEditingKey, setInlineEditingKey] = useState<SelectedElementKey | null>(null)
   const [inlineDraft, setInlineDraft] = useState<string>('')
   const [showAIVariationsFor, setShowAIVariationsFor] = useState<SelectedElementKey | null>(null)
@@ -141,6 +147,20 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
   const [orderModalItem, setOrderModalItem] = useState<CatalogItem | null>(null)
   const [showPulseBadge, setShowPulseBadge] = useState<boolean>(false)
 
+  // Tactile mouse drag-to-resize state (persistent per branch/version)
+  const [dragResize, setDragResize] = useState<{
+    dimKey: keyof SectionDimensions
+    axis: 'x' | 'y'
+    startMouse: number
+    startVal: number
+    currentVal: number
+    min: number
+    max: number
+    targetBlock: SelectedElementKey
+    label: string
+    unit: 'px' | '%'
+  } | null>(null)
+
   useEffect(() => {
     if (!lastEditedTarget || lastEditedTick === 0) return
     setShowPulseBadge(true)
@@ -148,13 +168,148 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
     return () => clearTimeout(timer)
   }, [lastEditedTarget, lastEditedTick])
 
+  // Escape closes non-invasive pop-ups immediately without requiring clicking X
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDetailPopoverElement(null)
+        setShowAIVariationsFor(null)
+        setInlineEditingKey(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  // Handle global mouse drag for section & media resizing
+  useEffect(() => {
+    if (!dragResize) return
+    const handleMove = (e: PointerEvent) => {
+      const clientPos = dragResize.axis === 'y' ? e.clientY : e.clientX
+      const rawDelta = clientPos - dragResize.startMouse
+      const adjustedDelta = dragResize.axis === 'x' ? -rawDelta / 5 : rawDelta
+      const clamped = Math.round(
+        Math.min(dragResize.max, Math.max(dragResize.min, dragResize.startVal + adjustedDelta))
+      )
+      setDragResize((prev) => (prev ? { ...prev, currentVal: clamped } : null))
+    }
+    const handleUp = () => {
+      setDragResize((finalDrag) => {
+        if (finalDrag && finalDrag.currentVal !== finalDrag.startVal) {
+          const prevDim = activeBranchState.design.sectionDimensions || {}
+          onCommitSiteVersion(
+            {
+              ...activeBranchState,
+              design: {
+                ...activeBranchState.design,
+                sectionDimensions: {
+                  ...prevDim,
+                  [finalDrag.dimKey]: finalDrag.currentVal
+                }
+              }
+            },
+            {
+              label: `Tamaño: ${finalDrag.label}`,
+              source: 'manual',
+              target: finalDrag.targetBlock
+            }
+          )
+        }
+        return null
+      })
+    }
+    window.addEventListener('pointermove', handleMove)
+    window.addEventListener('pointerup', handleUp)
+    return () => {
+      window.removeEventListener('pointermove', handleMove)
+      window.removeEventListener('pointerup', handleUp)
+    }
+  }, [dragResize, activeBranchState, onCommitSiteVersion])
+
+  const startResizeDrag = (
+    e: React.PointerEvent<HTMLElement>,
+    opts: {
+      dimKey: keyof SectionDimensions
+      axis: 'x' | 'y'
+      fallbackVal: number
+      min: number
+      max: number
+      targetBlock: SelectedElementKey
+      label: string
+      unit?: 'px' | '%'
+    }
+  ) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const containerEl = (e.currentTarget.closest('[data-resizable-block]') as HTMLElement | null)
+    const measuredH =
+      opts.axis === 'y' && containerEl
+        ? Math.round(containerEl.getBoundingClientRect().height)
+        : opts.fallbackVal
+    const savedVal = activeBranchState.design.sectionDimensions?.[opts.dimKey]
+    const initialVal = typeof savedVal === 'number' ? savedVal : measuredH || opts.fallbackVal
+    setDragResize({
+      dimKey: opts.dimKey,
+      axis: opts.axis,
+      startMouse: opts.axis === 'y' ? e.clientY : e.clientX,
+      startVal: initialVal,
+      currentVal: initialVal,
+      min: opts.min,
+      max: opts.max,
+      targetBlock: opts.targetBlock,
+      label: opts.label,
+      unit: opts.unit || 'px'
+    })
+  }
+
+  const renderBottomResizeHandle = (opts: {
+    dimKey: keyof SectionDimensions
+    fallbackVal: number
+    min: number
+    max: number
+    targetBlock: SelectedElementKey
+    label: string
+    active: boolean
+  }) => {
+    if (!isEditInteractive) return null
+    const isDraggingThis = dragResize?.dimKey === opts.dimKey
+    return (
+      <div
+        onPointerDown={(e) => startResizeDrag(e, { ...opts, axis: 'y' })}
+        onClick={(e) => e.stopPropagation()}
+        title="Arrastra verticalmente para estirar o reducir la altura de este apartado"
+        className={`absolute bottom-0 inset-x-0 h-3 flex items-center justify-center cursor-ns-resize z-20 group/resize transition-opacity ${
+          opts.active || isDraggingThis ? 'opacity-100' : 'opacity-0 group-hover/block:opacity-100'
+        }`}
+      >
+        <div
+          className={`flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9px] font-bold shadow-xs transition ${
+            isDraggingThis
+              ? 'bg-blue-600 text-white'
+              : 'bg-stone-800/85 text-white/90 group-hover/resize:bg-blue-600'
+          }`}
+        >
+          <MoveVertical className="w-2.5 h-2.5" />
+          <span>{isDraggingThis ? `${dragResize.currentVal} px` : 'Alto'}</span>
+        </div>
+      </div>
+    )
+  }
+
   const isSplitCompare = Boolean(compareMode && compareLayout === 'split' && comparePair)
 
   const isEditInteractive = previewMode === 'edit' && !isSplitCompare
-  const activeToolbarTarget = isEditInteractive ? selectedElement || hoveredElement : null
+  const activeToolbarTarget = isEditInteractive ? hoveredElement || selectedElement : null
+
+  const selectCanvasElementOnly = (key: SelectedElementKey | null) => {
+    onSelectElement(key)
+    setDetailPopoverElement(null)
+    setShowAIVariationsFor(null)
+  }
 
   const startInlineEdit = (key: SelectedElementKey, initialText: string) => {
     onSelectElement(key)
+    setDetailPopoverElement(null)
     setInlineEditingKey(key)
     setInlineDraft(initialText)
     setShowAIVariationsFor(null)
@@ -267,18 +422,39 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
             type="button"
             onClick={() => startInlineEdit(target, currentText)}
             className="hover:text-amber-300 flex items-center gap-1 cursor-pointer"
+            title="Editar texto aquí mismo"
           >
-            <Pencil className="w-3 h-3" /> Editar
+            <Pencil className="w-3 h-3" /> Texto
           </button>
         )}
 
         <button
           type="button"
-          onClick={() => onOpenChatForElement(target)}
-          className="text-emerald-300 hover:text-emerald-200 flex items-center gap-1 cursor-pointer"
-          title="Modificar este bloque desde la conversación"
+          onClick={() => {
+            onSelectElement(target)
+            setDetailPopoverElement((cur) => (cur === target ? null : target))
+            setShowAIVariationsFor(null)
+          }}
+          className={`flex items-center gap-1 cursor-pointer transition ${
+            detailPopoverElement === target
+              ? 'text-blue-300 underline'
+              : 'text-sky-300 hover:text-sky-200'
+          }`}
+          title="Abrir edición detallada de este apartado"
         >
-          <MessageSquare className="w-3 h-3" /> Ajustar
+          <SlidersHorizontal className="w-3 h-3" /> Opciones
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setDetailPopoverElement(null)
+            onOpenChatForElement(target)
+          }}
+          className="text-emerald-300 hover:text-emerald-200 flex items-center gap-1 cursor-pointer"
+          title="Pedir cambio desde el chat o con voz"
+        >
+          <MessageSquare className="w-3 h-3" /> Chat
         </button>
 
         {supportsAIWords && (
@@ -396,14 +572,18 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
       (opt) => !visibleSections.includes(opt.key)
     )
 
+    const liveDimensions: SectionDimensions = {
+      ...(d.sectionDimensions || {}),
+      ...(dragResize ? { [dragResize.dimKey]: dragResize.currentVal } : {})
+    }
+
     return (
       <div
         className={`flex-1 flex flex-col transition-all duration-300 ${fontClass}`}
         style={{ backgroundColor: d.pageBg, color: d.textColor }}
         onClick={() => {
           if (options.interactiveEdit) {
-            onSelectElement(null)
-            setShowAIVariationsFor(null)
+            selectCanvasElementOnly(null)
           }
         }}
       >
@@ -412,7 +592,7 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
           onClick={(e) => {
             if (!options.interactiveEdit) return
             e.stopPropagation()
-            onSelectElement('navbar')
+            selectCanvasElementOnly('navbar')
           }}
           style={{
             backgroundColor: d.navbarBg,
@@ -431,7 +611,7 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
             onClick={(e) => {
               if (!options.interactiveEdit) return
               e.stopPropagation()
-              onSelectElement('brand')
+              selectCanvasElementOnly('brand')
             }}
             onDoubleClick={(e) => {
               if (!options.interactiveEdit) return
@@ -502,7 +682,7 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                 onClick={(e) => {
                   if (!options.interactiveEdit) return
                   e.stopPropagation()
-                  onSelectElement('promoBanner')
+                  selectCanvasElementOnly('promoBanner')
                 }}
                 onDoubleClick={(e) => {
                   if (!options.interactiveEdit) return
@@ -547,28 +727,43 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
             )
           }
 
-          // 2. HERO SECTION (4 layouts + optional cover photo + free colors/gradients)
+          // 2. HERO SECTION (5 Saaspo layouts including bento-hero + drag-resize edges + web photography)
           if (sectionKey === 'hero') {
-            const isSplit = d.heroLayout === 'split-left' && !options.compactSplit && deviceView === 'desktop'
+            const isBento =
+              d.heroLayout === 'bento-hero' && !options.compactSplit && deviceView === 'desktop'
+            const isSplit =
+              d.heroLayout === 'split-left' && !options.compactSplit && deviceView === 'desktop'
             const isMinimal = d.heroLayout === 'minimal'
             const isCardHero = d.heroLayout === 'banner-card'
+            const mediaPct = liveDimensions.heroMediaWidthPct ?? 42
+            const heroImgPx = liveDimensions.heroImageHeightPx ?? (isBento ? 196 : 220)
+            const heroBlockActive =
+              hoveredElement === 'heroSection' || selectedElement === 'heroSection'
 
             return (
               <div
                 key="hero"
+                data-resizable-block="hero"
                 onMouseEnter={() => options.interactiveEdit && setHoveredElement('heroSection')}
                 onMouseLeave={() => options.interactiveEdit && setHoveredElement(null)}
                 onClick={(e) => {
                   if (!options.interactiveEdit) return
                   e.stopPropagation()
-                  onSelectElement('heroSection')
+                  selectCanvasElementOnly('heroSection')
                 }}
                 style={{
-                  background: isCardHero ? d.pageBg : d.heroBg,
+                  background: isCardHero || isBento ? d.pageBg : d.heroBg,
                   color: d.heroTextColor,
-                  borderColor: d.borderColor
+                  borderColor: d.borderColor,
+                  minHeight: liveDimensions.heroHeightPx
+                    ? `${liveDimensions.heroHeightPx}px`
+                    : undefined
                 }}
-                className={`relative ${options.compactSplit ? 'py-4 px-4' : spacingClass} border-b transition-all ${
+                className={`relative group/block ${
+                  options.compactSplit ? 'py-4 px-4' : spacingClass
+                } border-b transition-all ${
+                  liveDimensions.heroHeightPx ? 'flex flex-col justify-center' : ''
+                } ${
                   options.interactiveEdit && selectedElement === 'heroSection'
                     ? 'ring-2 ring-inset ring-blue-500'
                     : ''
@@ -579,28 +774,50 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
 
                 <div
                   style={
-                    isCardHero
+                    isCardHero && !isBento
                       ? { background: d.heroBg, color: d.heroTextColor, borderColor: d.borderColor }
+                      : isBento || isSplit
+                      ? {
+                          gridTemplateColumns: `${100 - mediaPct}% minmax(0, ${mediaPct}%)`
+                        }
                       : undefined
                   }
                   className={`${
-                    isCardHero ? `${radiusClass} p-5 sm:p-7 border shadow-sm` : ''
+                    isCardHero && !isBento ? `${radiusClass} p-5 sm:p-7 border shadow-sm` : ''
                   } ${
-                    isSplit
-                      ? 'grid grid-cols-12 gap-5 items-center text-left'
+                    isBento
+                      ? 'w-full grid gap-4 items-stretch relative'
+                      : isSplit
+                      ? 'w-full grid gap-5 items-center text-left relative'
                       : isMinimal
-                      ? 'text-left max-w-2xl'
-                      : 'text-center max-w-xl mx-auto'
+                      ? 'w-full text-left max-w-2xl'
+                      : 'w-full text-center max-w-xl mx-auto'
                   }`}
                 >
-                  <div className={isSplit ? 'col-span-7 space-y-2.5' : 'space-y-2.5'}>
+                  <div
+                    style={
+                      isBento
+                        ? {
+                            background: d.heroBg,
+                            color: d.heroTextColor,
+                            borderColor: d.borderColor
+                          }
+                        : undefined
+                    }
+                    className={
+                      isBento
+                        ? `${radiusClass} border p-5 sm:p-6 flex flex-col justify-between gap-4 shadow-xs text-left`
+                        : 'space-y-2.5 min-w-0'
+                    }
+                  >
+                    <div className="space-y-2.5">
                     {/* Hero Badge */}
                     {(site.heroBadge || options.interactiveEdit) && (
                       <div
                         onClick={(e) => {
                           if (!options.interactiveEdit) return
                           e.stopPropagation()
-                          onSelectElement('heroBadge')
+                          selectCanvasElementOnly('heroBadge')
                         }}
                         onDoubleClick={(e) => {
                           if (!options.interactiveEdit) return
@@ -652,7 +869,7 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                       onClick={(e) => {
                         if (!options.interactiveEdit) return
                         e.stopPropagation()
-                        onSelectElement('heroTitle')
+                        selectCanvasElementOnly('heroTitle')
                       }}
                       onDoubleClick={(e) => {
                         if (!options.interactiveEdit) return
@@ -706,7 +923,7 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                       onClick={(e) => {
                         if (!options.interactiveEdit) return
                         e.stopPropagation()
-                        onSelectElement('heroSubtitle')
+                        selectCanvasElementOnly('heroSubtitle')
                       }}
                       onDoubleClick={(e) => {
                         if (!options.interactiveEdit) return
@@ -751,7 +968,7 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                     {/* Hero CTA Button */}
                     <div
                       className={`pt-1 flex flex-wrap gap-2 ${
-                        isSplit || isMinimal ? 'justify-start' : 'justify-center'
+                        isBento || isSplit || isMinimal ? 'justify-start' : 'justify-center'
                       }`}
                     >
                       <div
@@ -762,7 +979,7 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                         onClick={(e) => {
                           if (options.interactiveEdit) {
                             e.stopPropagation()
-                            onSelectElement('ctaButton')
+                            selectCanvasElementOnly('ctaButton')
                           }
                         }}
                         onDoubleClick={(e) => {
@@ -838,58 +1055,188 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                         </span>
                       )}
                     </div>
+                    </div>
+
+                    {isBento && (
+                      <div className="flex flex-wrap items-center gap-3 text-[11px] opacity-80 pt-1">
+                        {(site.paymentMethods || []).slice(0, 3).map((pm) => (
+                          <span key={pm} className="inline-flex items-center gap-1 font-medium">
+                            <CheckCircle2 className="w-3 h-3 shrink-0" style={{ color: d.accentColor }} />
+                            {pm}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
-                  {/* Hero Cover Image or Editorial Storefront Card */}
-                  {(isSplit || site.heroImageDataUrl) && !options.compactSplit && (
-                    <div className={isSplit ? 'col-span-5' : 'mt-5'}>
-                      {site.heroImageDataUrl ? (
-                        /* eslint-disable-next-line @next/next/no-img-element */
-                        <img
-                          src={site.heroImageDataUrl}
-                          alt="Portada"
-                          className={`w-full h-56 object-cover ${radiusClass} border shadow-md`}
-                          style={{ borderColor: d.borderColor }}
-                        />
-                      ) : (
+                  {/* Hero Cover Image / Bento Stack + Width & Height Resize Handles */}
+                  {(isBento || isSplit || site.heroImageDataUrl) && !options.compactSplit && (
+                    <div className="relative min-w-0 flex flex-col gap-3">
+                      {options.interactiveEdit && (isBento || isSplit) && (
                         <div
-                          style={{ backgroundColor: d.surfaceBg, borderColor: d.borderColor, color: d.textColor }}
-                          className={`${radiusClass} border p-5 shadow-sm space-y-3 text-left`}
+                          onPointerDown={(e) =>
+                            startResizeDrag(e, {
+                              dimKey: 'heroMediaWidthPct',
+                              axis: 'x',
+                              fallbackVal: mediaPct,
+                              min: 28,
+                              max: 60,
+                              targetBlock: 'heroSection',
+                              label: 'Ancho imagen',
+                              unit: '%'
+                            })
+                          }
+                          onClick={(e) => e.stopPropagation()}
+                          title="Arrastra horizontalmente para ensanchar o angostar este bloque visual"
+                          className={`hidden sm:flex absolute -left-3 top-1/2 -translate-y-1/2 z-20 cursor-ew-resize items-center justify-center w-4 h-12 rounded-full transition ${
+                            dragResize?.dimKey === 'heroMediaWidthPct'
+                              ? 'bg-blue-600 text-white opacity-100 shadow-md'
+                              : heroBlockActive
+                              ? 'bg-stone-900/80 text-white opacity-90 hover:bg-blue-600'
+                              : 'opacity-0 group-hover/block:opacity-80 bg-stone-900/70 text-white'
+                          }`}
                         >
-                          <div className="flex items-center justify-between border-b pb-2.5" style={{ borderColor: d.borderColor }}>
-                            <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider" style={{ color: d.accentColor }}>
-                              <Sparkles className="w-3.5 h-3.5" /> Escaparate activo
+                          <MoveHorizontal className="w-3 h-3" />
+                        </div>
+                      )}
+
+                      <div className="relative group/heroimg">
+                        {site.heroImageDataUrl ? (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={site.heroImageDataUrl}
+                            alt="Portada"
+                            referrerPolicy="no-referrer"
+                            className={`w-full object-cover ${radiusClass} border shadow-md`}
+                            style={{
+                              borderColor: d.borderColor,
+                              height: `${heroImgPx}px`
+                            }}
+                          />
+                        ) : (
+                          <div
+                            onClick={(e) => {
+                              if (!options.interactiveEdit) return
+                              e.stopPropagation()
+                              onSelectElement('heroSection')
+                              setDetailPopoverElement('heroSection')
+                            }}
+                            style={{
+                              backgroundColor: d.surfaceBg,
+                              borderColor: d.borderColor,
+                              color: d.textColor,
+                              minHeight: `${heroImgPx}px`
+                            }}
+                            className={`${radiusClass} border p-5 shadow-sm flex flex-col justify-between space-y-3 text-left ${
+                              options.interactiveEdit ? 'cursor-pointer hover:border-blue-400' : ''
+                            }`}
+                          >
+                            <div className="flex items-center justify-between border-b pb-2.5" style={{ borderColor: d.borderColor }}>
+                              <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider" style={{ color: d.accentColor }}>
+                                <Sparkles className="w-3.5 h-3.5" /> Escaparate activo
+                              </span>
+                              <span className="text-[11px] font-semibold opacity-70">
+                                {site.items.length} {site.itemPlural}
+                              </span>
+                            </div>
+                            <div className="space-y-2">
+                              {(site.paymentMethods || []).slice(0, 3).map((pm) => (
+                                <div key={pm} className="flex items-center gap-2 text-xs font-medium">
+                                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" style={{ color: d.accentColor }} />
+                                  <span>Pagos con {pm}</span>
+                                </div>
+                              ))}
+                              <div className="flex items-center gap-2 text-xs opacity-75 pt-1">
+                                <ArrowRight className="w-3.5 h-3.5 shrink-0" style={{ color: d.accentColor }} />
+                                <span>Agrega foto desde Opciones o por el chat</span>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {options.interactiveEdit && (
+                          <div
+                            onPointerDown={(e) =>
+                              startResizeDrag(e, {
+                                dimKey: 'heroImageHeightPx',
+                                axis: 'y',
+                                fallbackVal: heroImgPx,
+                                min: 140,
+                                max: 440,
+                                targetBlock: 'heroSection',
+                                label: 'Alto de portada visual'
+                              })
+                            }
+                            onClick={(e) => e.stopPropagation()}
+                            title="Arrastra para ajustar el alto del cuadro visual"
+                            className={`absolute bottom-1.5 right-2 z-20 cursor-ns-resize px-2 py-0.5 rounded-full text-[9px] font-bold flex items-center gap-1 shadow-sm transition ${
+                              dragResize?.dimKey === 'heroImageHeightPx'
+                                ? 'bg-blue-600 text-white opacity-100'
+                                : 'bg-stone-900/75 text-white opacity-0 group-hover/heroimg:opacity-100 hover:bg-blue-600'
+                            }`}
+                          >
+                            <MoveVertical className="w-2.5 h-2.5" />
+                            <span>
+                              {dragResize?.dimKey === 'heroImageHeightPx'
+                                ? `${dragResize.currentVal} px`
+                                : 'Ajustar alto'}
                             </span>
-                            <span className="text-[11px] font-semibold opacity-70">
+                          </div>
+                        )}
+                      </div>
+
+                      {isBento && (
+                        <div className="grid grid-cols-2 gap-3 flex-1">
+                          <div
+                            style={{ backgroundColor: d.surfaceBg, borderColor: d.borderColor, color: d.textColor }}
+                            className={`${radiusClass} border p-3 flex flex-col justify-between text-left`}
+                          >
+                            <span className="text-[10px] font-bold uppercase tracking-wider opacity-55">
+                              Catálogo
+                            </span>
+                            <span className={`${headingFontClass} text-base font-bold`} style={{ color: d.accentColor }}>
                               {site.items.length} {site.itemPlural}
                             </span>
                           </div>
-                          <div className="space-y-2">
-                            {(site.paymentMethods || []).slice(0, 3).map((pm) => (
-                              <div key={pm} className="flex items-center gap-2 text-xs font-medium">
-                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" style={{ color: d.accentColor }} />
-                                <span>Pagos con {pm}</span>
-                              </div>
-                            ))}
-                            <div className="flex items-center gap-2 text-xs opacity-75 pt-1">
-                              <ArrowRight className="w-3.5 h-3.5 shrink-0" style={{ color: d.accentColor }} />
-                              <span>Clic para subir tu foto de portada</span>
-                            </div>
+                          <div
+                            style={{ backgroundColor: d.surfaceBg, borderColor: d.borderColor, color: d.textColor }}
+                            className={`${radiusClass} border p-3 flex flex-col justify-between text-left`}
+                          >
+                            <span className="text-[10px] font-bold uppercase tracking-wider opacity-55">
+                              Canal directo
+                            </span>
+                            <span className="text-[11px] font-bold leading-snug">
+                              Pedido inmediato WhatsApp
+                            </span>
                           </div>
                         </div>
                       )}
                     </div>
                   )}
                 </div>
+
+                {options.interactiveEdit &&
+                  renderBottomResizeHandle({
+                    dimKey: 'heroHeightPx',
+                    fallbackVal: 320,
+                    min: 220,
+                    max: 760,
+                    targetBlock: 'heroSection',
+                    label: 'Portada',
+                    active: heroBlockActive
+                  })}
               </div>
             )
           }
 
-          // 3. HIGHLIGHTS / TRUST BADGES
+          // 3. HIGHLIGHTS / TRUST BADGES (Saaspo Bento Strip + Stretchable)
           if (sectionKey === 'highlights') {
+            const hlActive =
+              hoveredElement === 'highlightsSection' || selectedElement === 'highlightsSection'
             return (
               <div
                 key="highlights"
+                data-resizable-block="highlights"
                 onMouseEnter={() =>
                   options.interactiveEdit && setHoveredElement('highlightsSection')
                 }
@@ -897,10 +1244,15 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                 onClick={(e) => {
                   if (!options.interactiveEdit) return
                   e.stopPropagation()
-                  onSelectElement('highlightsSection')
+                  selectCanvasElementOnly('highlightsSection')
                 }}
-                style={{ borderColor: d.borderColor }}
-                className={`relative px-4 sm:px-6 py-4 border-b transition ${
+                style={{
+                  borderColor: d.borderColor,
+                  minHeight: liveDimensions.highlightsHeightPx
+                    ? `${liveDimensions.highlightsHeightPx}px`
+                    : undefined
+                }}
+                className={`relative group/block px-4 sm:px-6 py-4 border-b transition ${
                   options.interactiveEdit ? 'cursor-pointer' : ''
                 } ${
                   options.interactiveEdit && selectedElement === 'highlightsSection'
@@ -944,6 +1296,9 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                         )}
                       </div>
                       <div className="min-w-0">
+                        <span className="block text-[10px] font-bold uppercase tracking-wider opacity-45">
+                          0{hlIdx + 1}
+                        </span>
                         <div className="text-xs font-bold">{hl.title}</div>
                         <p
                           className="text-[11px] leading-snug mt-0.5"
@@ -955,15 +1310,28 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                     </div>
                   ))}
                 </div>
+                {options.interactiveEdit &&
+                  renderBottomResizeHandle({
+                    dimKey: 'highlightsHeightPx',
+                    fallbackVal: 120,
+                    min: 95,
+                    max: 360,
+                    targetBlock: 'highlightsSection',
+                    label: 'Puntos fuertes',
+                    active: hlActive
+                  })}
               </div>
             )
           }
 
           // 4. CATALOG SECTION (User-built, empty at start!)
           if (sectionKey === 'catalog') {
+            const catActive =
+              hoveredElement === 'catalogSection' || selectedElement === 'catalogSection'
             return (
               <div
                 key="catalog"
+                data-resizable-block="catalog"
                 onMouseEnter={() =>
                   options.interactiveEdit && setHoveredElement('catalogSection')
                 }
@@ -971,9 +1339,14 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                 onClick={(e) => {
                   if (!options.interactiveEdit) return
                   e.stopPropagation()
-                  onSelectElement('catalogSection')
+                  selectCanvasElementOnly('catalogSection')
                 }}
-                className={`relative p-4 sm:p-5 flex-1 transition ${
+                style={{
+                  minHeight: liveDimensions.catalogHeightPx
+                    ? `${liveDimensions.catalogHeightPx}px`
+                    : undefined
+                }}
+                className={`relative group/block p-4 sm:p-5 flex-1 transition ${
                   options.interactiveEdit && selectedElement === 'catalogSection'
                     ? 'ring-2 ring-inset ring-blue-400'
                     : ''
@@ -1138,7 +1511,7 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                                 onClick={(e) => {
                                   if (!options.interactiveEdit) return
                                   e.stopPropagation()
-                                  onSelectElement(itemKey)
+                                  selectCanvasElementOnly(itemKey)
                                 }}
                                 style={cardSurfaceStyle}
                                 className={`relative border transition-all duration-200 flex ${
@@ -1170,15 +1543,32 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                                 {options.interactiveEdit && isCardSelected && (
                                   <div
                                     onClick={(e) => e.stopPropagation()}
-                                    className="absolute -top-8 left-2 bg-slate-950 text-white text-[10px] font-bold px-2.5 py-1 rounded-lg shadow-xl flex items-center gap-2 z-30 whitespace-nowrap animate-fadeIn"
+                                    className="absolute -top-8 left-2 bg-stone-950 text-white text-[10px] font-semibold px-2.5 py-1 rounded-lg shadow-xl flex items-center gap-2 z-30 whitespace-nowrap animate-fadeIn border border-stone-800"
                                   >
-                                    <span className="bg-blue-600 px-1.5 py-0.5 rounded">
+                                    <span className="bg-white/15 px-1.5 py-0.5 rounded">
                                       {site.itemSingular}
                                     </span>
                                     <button
                                       type="button"
-                                      onClick={() => onOpenChatForElement(itemKey)}
-                                      className="text-violet-300 hover:text-violet-200 flex items-center gap-1 cursor-pointer"
+                                      onClick={() => {
+                                        onSelectElement(itemKey)
+                                        setDetailPopoverElement((cur) =>
+                                          cur === itemKey ? null : itemKey
+                                        )
+                                      }}
+                                      className="text-sky-300 hover:text-sky-200 flex items-center gap-1 cursor-pointer"
+                                      title="Editar precio, foto o detalles de este producto"
+                                    >
+                                      <SlidersHorizontal className="w-2.5 h-2.5" />
+                                      Opciones
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setDetailPopoverElement(null)
+                                        onOpenChatForElement(itemKey)
+                                      }}
+                                      className="text-emerald-300 hover:text-emerald-200 flex items-center gap-1 cursor-pointer"
                                     >
                                       <MessageSquare className="w-2.5 h-2.5" />
                                       Chat
@@ -1283,21 +1673,34 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                     ))}
                   </div>
                 )}
+                {options.interactiveEdit &&
+                  renderBottomResizeHandle({
+                    dimKey: 'catalogHeightPx',
+                    fallbackVal: 240,
+                    min: 180,
+                    max: 760,
+                    targetBlock: 'catalogSection',
+                    label: 'Catálogo',
+                    active: catActive
+                  })}
               </div>
             )
           }
 
           // 5. STORY / ABOUT SECTION
           if (sectionKey === 'story') {
+            const storyActive =
+              hoveredElement === 'storySection' || selectedElement === 'storySection'
             return (
               <div
                 key="story"
+                data-resizable-block="story"
                 onMouseEnter={() => options.interactiveEdit && setHoveredElement('storySection')}
                 onMouseLeave={() => options.interactiveEdit && setHoveredElement(null)}
                 onClick={(e) => {
                   if (!options.interactiveEdit) return
                   e.stopPropagation()
-                  onSelectElement('storySection')
+                  selectCanvasElementOnly('storySection')
                 }}
                 onDoubleClick={(e) => {
                   if (!options.interactiveEdit) return
@@ -1306,9 +1709,12 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                 }}
                 style={{
                   backgroundColor: d.surfaceBg,
-                  borderColor: d.borderColor
+                  borderColor: d.borderColor,
+                  minHeight: liveDimensions.storyHeightPx
+                    ? `${liveDimensions.storyHeightPx}px`
+                    : undefined
                 }}
-                className={`relative mx-4 mb-4 p-4 border ${radiusClass} transition ${
+                className={`relative group/block mx-4 mb-4 p-4 border ${radiusClass} transition ${
                   options.interactiveEdit ? 'cursor-pointer hover:ring-2 hover:ring-blue-400' : ''
                 } ${
                   options.interactiveEdit && selectedElement === 'storySection'
@@ -1324,6 +1730,7 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                     <img
                       src={site.storyImageDataUrl}
                       alt={site.storyTitle}
+                      referrerPolicy="no-referrer"
                       className={`w-24 h-24 object-cover ${radiusClass} shrink-0 border`}
                       style={{ borderColor: d.borderColor }}
                     />
@@ -1347,15 +1754,29 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                     </p>
                   </div>
                 </div>
+                {options.interactiveEdit &&
+                  renderBottomResizeHandle({
+                    dimKey: 'storyHeightPx',
+                    fallbackVal: 130,
+                    min: 100,
+                    max: 420,
+                    targetBlock: 'storySection',
+                    label: 'Historia',
+                    active: storyActive
+                  })}
               </div>
             )
           }
 
           // 6. TESTIMONIALS SECTION
           if (sectionKey === 'testimonials') {
+            const testActive =
+              hoveredElement === 'testimonialsSection' ||
+              selectedElement === 'testimonialsSection'
             return (
               <div
                 key="testimonials"
+                data-resizable-block="testimonials"
                 onMouseEnter={() =>
                   options.interactiveEdit && setHoveredElement('testimonialsSection')
                 }
@@ -1363,16 +1784,21 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                 onClick={(e) => {
                   if (!options.interactiveEdit) return
                   e.stopPropagation()
-                  onSelectElement('testimonialsSection')
+                  selectCanvasElementOnly('testimonialsSection')
                 }}
-                className={`relative mx-4 mb-4 p-3.5 border ${radiusClass} space-y-2 transition ${
+                className={`relative group/block mx-4 mb-4 p-3.5 border ${radiusClass} space-y-2 transition ${
                   options.interactiveEdit ? 'cursor-pointer hover:ring-2 hover:ring-blue-400' : ''
                 } ${
                   options.interactiveEdit && selectedElement === 'testimonialsSection'
                     ? 'ring-2 ring-blue-500'
                     : ''
                 }`}
-                style={{ borderColor: d.borderColor }}
+                style={{
+                  borderColor: d.borderColor,
+                  minHeight: liveDimensions.testimonialsHeightPx
+                    ? `${liveDimensions.testimonialsHeightPx}px`
+                    : undefined
+                }}
               >
                 {options.interactiveEdit &&
                   renderFloatingToolbar(
@@ -1398,15 +1824,28 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                     </div>
                   ))}
                 </div>
+                {options.interactiveEdit &&
+                  renderBottomResizeHandle({
+                    dimKey: 'testimonialsHeightPx',
+                    fallbackVal: 130,
+                    min: 100,
+                    max: 420,
+                    targetBlock: 'testimonialsSection',
+                    label: 'Opiniones',
+                    active: testActive
+                  })}
               </div>
             )
           }
 
           // 7. CONTACT SECTION
           if (sectionKey === 'contact') {
+            const contactActive =
+              hoveredElement === 'contactSection' || selectedElement === 'contactSection'
             return (
               <div
                 key="contact"
+                data-resizable-block="contact"
                 onMouseEnter={() =>
                   options.interactiveEdit && setHoveredElement('contactSection')
                 }
@@ -1414,13 +1853,16 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                 onClick={(e) => {
                   if (!options.interactiveEdit) return
                   e.stopPropagation()
-                  onSelectElement('contactSection')
+                  selectCanvasElementOnly('contactSection')
                 }}
                 style={{
                   backgroundColor: d.surfaceBg,
-                  borderColor: d.borderColor
+                  borderColor: d.borderColor,
+                  minHeight: liveDimensions.contactHeightPx
+                    ? `${liveDimensions.contactHeightPx}px`
+                    : undefined
                 }}
-                className={`relative mx-4 mb-4 p-3.5 border ${radiusClass} flex flex-wrap items-center justify-between gap-2.5 text-left transition ${
+                className={`relative group/block mx-4 mb-4 p-3.5 border ${radiusClass} flex flex-wrap items-center justify-between gap-2.5 text-left transition ${
                   options.interactiveEdit ? 'cursor-pointer hover:ring-2 hover:ring-blue-400' : ''
                 } ${
                   options.interactiveEdit && selectedElement === 'contactSection'
@@ -1473,6 +1915,16 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                     Escribir ahora
                   </a>
                 )}
+                {options.interactiveEdit &&
+                  renderBottomResizeHandle({
+                    dimKey: 'contactHeightPx',
+                    fallbackVal: 110,
+                    min: 85,
+                    max: 320,
+                    targetBlock: 'contactSection',
+                    label: 'Contacto',
+                    active: contactActive
+                  })}
               </div>
             )
           }
@@ -1605,6 +2057,7 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
                   onClick={() => {
                     onTogglePreviewMode('customer')
                     onSelectElement(null)
+                    setDetailPopoverElement(null)
                   }}
                   className={`px-2.5 py-1 rounded-md font-semibold transition cursor-pointer ${
                     previewMode === 'customer'
@@ -1621,7 +2074,7 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
 
         {previewMode === 'edit' && !isSplitCompare && (
           <p className="text-[11px] text-stone-500">
-            Haz clic en cualquier bloque del lienzo para abrir sus opciones de modificación al instante, o doble clic para escribir encima.
+            Haz clic para seleccionar un bloque, pasa el cursor para editar texto o abrir Opciones, o arrastra sus bordes para estirar dimensiones.
           </p>
         )}
 
@@ -1735,18 +2188,21 @@ export const RightLivePreview: React.FC<RightLivePreviewProps> = ({
         </div>
       )}
 
-      {/* Contextual Modification Pop-Up directly over the Live Preview */}
-      {isEditInteractive && selectedElement && !inlineEditingKey && (
+      {/* Non-invasive Detailed Pop-Up: opens ONLY when clicking "Opciones" in the block hover bar, closes on outside click or Escape */}
+      {isEditInteractive && detailPopoverElement && !inlineEditingKey && (
         <CanvasElementPopover
           site={activeBranchState}
-          selectedElement={selectedElement}
-          onClose={() => onSelectElement(null)}
+          selectedElement={detailPopoverElement}
+          onClose={() => setDetailPopoverElement(null)}
           onDirectUpdate={onDirectUpdate}
           onCommitSiteVersion={onCommitSiteVersion}
           onAddBlankItemFromCanvas={onAddBlankItemFromCanvas}
           onDeleteItemFromCanvas={onDeleteItemFromCanvas}
           onToggleFeaturedItem={onToggleFeaturedItem}
-          onOpenChatForElement={onOpenChatForElement}
+          onOpenChatForElement={(el) => {
+            setDetailPopoverElement(null)
+            onOpenChatForElement(el)
+          }}
           onOpenKeyModal={onOpenKeyModal}
           onShowToast={onShowToast}
         />

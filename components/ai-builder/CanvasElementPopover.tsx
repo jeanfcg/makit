@@ -12,6 +12,7 @@ import {
 import { CURATED_COLORS, DEFAULT_PAYMENT_OPTIONS } from './rubroConfig'
 import { PriceCalculator } from './PriceCalculator'
 import { resizeImageFileToDataUrl, sanitizeWhatsappDigits } from './utils'
+import { WebPhotoResult, searchWebPhotos } from '@/lib/imageSearch'
 import {
   GeminiNotConfiguredError,
   generateElementSuggestionsWithAI,
@@ -29,6 +30,8 @@ import {
   Loader2,
   MessageSquare,
   Plus,
+  RotateCcw,
+  Search,
   Star,
   Trash2,
   Wand2,
@@ -96,6 +99,9 @@ export const CanvasElementPopover: React.FC<CanvasElementPopoverProps> = ({
   const [aiBusy, setAiBusy] = useState<string | null>(null)
   const [suggestions, setSuggestions] = useState<string[]>([])
   const [showCalc, setShowCalc] = useState(false)
+  const [photoQuery, setPhotoQuery] = useState('')
+  const [webPhotos, setWebPhotos] = useState<WebPhotoResult[]>([])
+  const [searchingPhotos, setSearchingPhotos] = useState(false)
 
   const photoInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -256,8 +262,70 @@ export const CanvasElementPopover: React.FC<CanvasElementPopoverProps> = ({
     } catch {
       onShowToast('No se pudo cargar la imagen')
     } finally {
-      if (photoInputRef.current) photoInputRef.current.value = ''
+    if (photoInputRef.current) photoInputRef.current.value = ''
     }
+  }
+
+  const applyResolvedPhotoUrl = (url: string) => {
+    if (selectedElement === 'brand' || selectedElement === 'navbar') {
+      onDirectUpdate({ logoDataUrl: url }, selectedElement)
+    } else if (sectionKey === 'hero') {
+      onDirectUpdate({ heroImageDataUrl: url }, selectedElement)
+    } else if (selectedElement === 'storySection') {
+      onDirectUpdate({ storyImageDataUrl: url }, selectedElement)
+    } else if (selectedItem) {
+      updateItemFields({ image: url }, `Foto web: ${selectedItem.name}`)
+    }
+    onShowToast('Foto real aplicada desde internet')
+  }
+
+  const handleSearchWebPhotos = async () => {
+    const q = (
+      photoQuery.trim() ||
+      selectedItem?.name ||
+      site.businessConcept ||
+      site.businessName ||
+      'modern small shop'
+    ).trim()
+    setSearchingPhotos(true)
+    try {
+      const results = await searchWebPhotos(q, 4)
+      setWebPhotos(results)
+      if (results.length === 0) {
+        onShowToast('No se encontraron fotos con esas palabras; prueba con otro término')
+      }
+    } finally {
+      setSearchingPhotos(false)
+    }
+  }
+
+  const hasCustomSizeForSection = Boolean(
+    site.design.sectionDimensions &&
+      ((sectionKey === 'hero' &&
+        (site.design.sectionDimensions.heroHeightPx ||
+          site.design.sectionDimensions.heroImageHeightPx ||
+          site.design.sectionDimensions.heroMediaWidthPct)) ||
+        (sectionKey === 'highlights' && site.design.sectionDimensions.highlightsHeightPx) ||
+        (sectionKey === 'catalog' && site.design.sectionDimensions.catalogHeightPx) ||
+        (sectionKey === 'story' && site.design.sectionDimensions.storyHeightPx) ||
+        (sectionKey === 'testimonials' && site.design.sectionDimensions.testimonialsHeightPx) ||
+        (sectionKey === 'contact' && site.design.sectionDimensions.contactHeightPx))
+  )
+
+  const handleResetSectionDimensions = () => {
+    if (!site.design.sectionDimensions || !sectionKey) return
+    const nextDim = { ...site.design.sectionDimensions }
+    if (sectionKey === 'hero') {
+      delete nextDim.heroHeightPx
+      delete nextDim.heroImageHeightPx
+      delete nextDim.heroMediaWidthPct
+    } else if (sectionKey === 'highlights') delete nextDim.highlightsHeightPx
+    else if (sectionKey === 'catalog') delete nextDim.catalogHeightPx
+    else if (sectionKey === 'story') delete nextDim.storyHeightPx
+    else if (sectionKey === 'testimonials') delete nextDim.testimonialsHeightPx
+    else if (sectionKey === 'contact') delete nextDim.contactHeightPx
+    updateDesign({ sectionDimensions: nextDim }, 'Tamaño restaurado')
+    onShowToast('Dimensiones restauradas')
   }
 
   const applySuggestionText = (val: string) => {
@@ -515,7 +583,7 @@ export const CanvasElementPopover: React.FC<CanvasElementPopoverProps> = ({
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-stone-200 bg-stone-50 hover:bg-stone-100 text-[11px] font-semibold cursor-pointer"
                   >
                     <Camera className="w-3.5 h-3.5" />
-                    {site.heroImageDataUrl ? 'Cambiar foto portada' : 'Subir foto portada'}
+                    {site.heroImageDataUrl ? 'Subir otra foto' : 'Subir foto portada'}
                   </button>
                   {site.heroImageDataUrl && (
                     <button
@@ -528,13 +596,61 @@ export const CanvasElementPopover: React.FC<CanvasElementPopoverProps> = ({
                   )}
                 </div>
 
+                <div className="space-y-1.5">
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={photoQuery}
+                      onChange={(e) => setPhotoQuery(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && void handleSearchWebPhotos()}
+                      placeholder="Buscar foto real en internet (ej: cafetería, torta...)"
+                      className="flex-1 px-2.5 py-1 rounded-lg border border-stone-200 text-[11px]"
+                    />
+                    <button
+                      type="button"
+                      disabled={searchingPhotos}
+                      onClick={() => void handleSearchWebPhotos()}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-stone-900 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      {searchingPhotos ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Search className="w-3 h-3" />
+                      )}
+                      Buscar
+                    </button>
+                  </div>
+                  {webPhotos.length > 0 && (
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {webPhotos.map((ph) => (
+                        <button
+                          key={ph.url}
+                          type="button"
+                          onClick={() => applyResolvedPhotoUrl(ph.url)}
+                          title={ph.title}
+                          className="h-12 rounded-lg overflow-hidden border border-stone-200 hover:border-stone-900 cursor-pointer"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={ph.thumbUrl}
+                            alt={ph.title}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
                 <div>
                   <span className="block text-[11px] font-semibold text-stone-600 mb-1">
                     Distribución de portada
                   </span>
-                  <div className="grid grid-cols-4 gap-1">
+                  <div className="grid grid-cols-5 gap-1">
                     {(
                       [
+                        { id: 'bento-hero', label: 'Bento' },
                         { id: 'split-left', label: 'Dividida' },
                         { id: 'centered', label: 'Centrada' },
                         { id: 'banner-card', label: 'Tarjeta' },
@@ -690,7 +806,20 @@ export const CanvasElementPopover: React.FC<CanvasElementPopoverProps> = ({
                 onClick={() => photoInputRef.current?.click()}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-stone-200 bg-stone-50 hover:bg-stone-100 text-[11px] font-semibold cursor-pointer"
               >
-                <Camera className="w-3 h-3" /> Foto
+                <Camera className="w-3 h-3" /> Subir
+              </button>
+              <button
+                type="button"
+                disabled={searchingPhotos}
+                onClick={() => void handleSearchWebPhotos()}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-[11px] font-semibold cursor-pointer"
+              >
+                {searchingPhotos ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Search className="w-3 h-3" />
+                )}
+                Foto internet
               </button>
               <button
                 type="button"
@@ -731,6 +860,28 @@ export const CanvasElementPopover: React.FC<CanvasElementPopoverProps> = ({
                 <Trash2 className="w-3 h-3" />
               </button>
             </div>
+
+            {webPhotos.length > 0 && (
+              <div className="grid grid-cols-4 gap-1.5 pt-1">
+                {webPhotos.map((ph) => (
+                  <button
+                    key={ph.url}
+                    type="button"
+                    onClick={() => applyResolvedPhotoUrl(ph.url)}
+                    title={ph.title}
+                    className="h-12 rounded-lg overflow-hidden border border-stone-200 hover:border-stone-900 cursor-pointer"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={ph.thumbUrl}
+                      alt={ph.title}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
 
             {showCalc && (
               <PriceCalculator
@@ -804,14 +955,45 @@ export const CanvasElementPopover: React.FC<CanvasElementPopoverProps> = ({
                 className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs resize-none"
               />
             </div>
-            <button
-              type="button"
-              onClick={() => photoInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-stone-200 bg-stone-50 hover:bg-stone-100 text-[11px] font-semibold cursor-pointer"
-            >
-              <Camera className="w-3.5 h-3.5" />
-              {site.storyImageDataUrl ? 'Cambiar foto' : 'Agregar foto'}
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => photoInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-stone-200 bg-stone-50 hover:bg-stone-100 text-[11px] font-semibold cursor-pointer"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                {site.storyImageDataUrl ? 'Cambiar foto' : 'Subir foto'}
+              </button>
+              <button
+                type="button"
+                disabled={searchingPhotos}
+                onClick={() => void handleSearchWebPhotos()}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-[11px] font-semibold cursor-pointer"
+              >
+                <Search className="w-3.5 h-3.5" />
+                Foto internet
+              </button>
+            </div>
+            {webPhotos.length > 0 && (
+              <div className="grid grid-cols-4 gap-1.5">
+                {webPhotos.map((ph) => (
+                  <button
+                    key={ph.url}
+                    type="button"
+                    onClick={() => applyResolvedPhotoUrl(ph.url)}
+                    className="h-12 rounded-lg overflow-hidden border border-stone-200 hover:border-stone-900 cursor-pointer"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={ph.thumbUrl}
+                      alt={ph.title}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -951,6 +1133,17 @@ export const CanvasElementPopover: React.FC<CanvasElementPopoverProps> = ({
                   3 opciones de texto
                 </button>
               </>
+            )}
+
+            {hasCustomSizeForSection && (
+              <button
+                type="button"
+                onClick={handleResetSectionDimensions}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 text-[11px] font-semibold cursor-pointer"
+                title="Volver al tamaño automático de este bloque"
+              >
+                <RotateCcw className="w-3 h-3" /> Restaurar tamaño
+              </button>
             )}
 
             <button

@@ -102,6 +102,7 @@ export const AIBuilderApp: React.FC = () => {
   const draftSiteRef = useRef(draftSite)
   draftSiteRef.current = draftSite
   const pendingDraftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const autoHideChatTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const clearPendingDraftTimer = useCallback(() => {
     if (pendingDraftTimerRef.current) {
@@ -166,7 +167,10 @@ export const AIBuilderApp: React.FC = () => {
   }, [project.activeTab, project.compareMode])
 
   useEffect(() => {
-    return () => clearPendingDraftTimer()
+    return () => {
+      clearPendingDraftTimer()
+      if (autoHideChatTimerRef.current) clearTimeout(autoHideChatTimerRef.current)
+    }
   }, [clearPendingDraftTimer])
 
   const triggerPulse = useCallback((target?: SelectedElementKey) => {
@@ -677,6 +681,14 @@ export const AIBuilderApp: React.FC = () => {
           ? `${res.reply} ${res.learningNote}`
           : res.reply
         speakReplyRef.current(spokenSummary)
+
+        // Automatically collapse floating chat after applying a visible change so focus stays on the live preview
+        if (siteChanged || Boolean(res.timelineAction)) {
+          if (autoHideChatTimerRef.current) clearTimeout(autoHideChatTimerRef.current)
+          autoHideChatTimerRef.current = setTimeout(() => {
+            setIsChatOpen(false)
+          }, 650)
+        }
         return true
       } catch (err) {
         if (err instanceof GeminiNotConfiguredError) {
@@ -790,7 +802,6 @@ export const AIBuilderApp: React.FC = () => {
   const handleAddBlankItemFromCanvas = () => {
     const newId = handleAddCatalogItem()
     setSelectedElement(`item:${newId}`)
-    setProject((prev) => ({ ...prev, activeTab: 'chat', compareMode: false }))
   }
 
   const handleUpdateCatalogItem = useCallback(

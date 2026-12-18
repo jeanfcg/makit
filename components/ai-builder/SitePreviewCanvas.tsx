@@ -207,9 +207,165 @@ export const SitePreviewCanvas: React.FC<SitePreviewCanvasProps> = ({
         .filter((s) => s !== 'promoBanner')
         .map((sectionKey) => {
           if (sectionKey === 'hero') {
+            const dim = d.sectionDimensions
+            const isBento = d.heroLayout === 'bento-hero' && !compact && deviceView === 'desktop'
             const isSplit = d.heroLayout === 'split-left' && !compact && deviceView === 'desktop'
             const isMinimal = d.heroLayout === 'minimal'
             const isCardHero = d.heroLayout === 'banner-card'
+            const mediaPct = dim?.heroMediaWidthPct ?? 42
+            const heroImgPx = dim?.heroImageHeightPx ?? (isBento ? 196 : 216)
+
+            if (isBento) {
+              return (
+                <div
+                  key="hero"
+                  style={{
+                    background: d.pageBg,
+                    color: d.heroTextColor,
+                    borderColor: d.borderColor,
+                    minHeight: dim?.heroHeightPx ? `${dim.heroHeightPx}px` : undefined
+                  }}
+                  className={`${spacingClass} border-b ${
+                    dim?.heroHeightPx ? 'flex flex-col justify-center' : ''
+                  }`}
+                >
+                  <div
+                    className="w-full max-w-5xl mx-auto grid gap-4 items-stretch"
+                    style={{
+                      gridTemplateColumns: `${100 - mediaPct}% minmax(0, ${mediaPct}%)`
+                    }}
+                  >
+                    {/* Left Bento Primary Card */}
+                    <div
+                      style={{
+                        background: d.heroBg,
+                        color: d.heroTextColor,
+                        borderColor: d.borderColor
+                      }}
+                      className={`${radiusClass} border p-6 sm:p-8 flex flex-col justify-between gap-4 shadow-xs text-left`}
+                    >
+                      <div className="space-y-3.5">
+                        {site.heroBadge?.trim() && (
+                          <span
+                            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold tracking-wide border"
+                            style={{
+                              borderColor: `${d.accentColor}45`,
+                              backgroundColor: `${d.accentColor}15`,
+                              color: d.heroTextColor
+                            }}
+                          >
+                            <Sparkles className="w-3 h-3" style={{ color: d.accentColor }} />
+                            {site.heroBadge}
+                          </span>
+                        )}
+
+                        <h1 className={`${titleSizeClass} ${headingFontClass} font-bold`}>
+                          {site.heroTitle}
+                        </h1>
+
+                        <p className="text-xs sm:text-sm opacity-85 leading-relaxed max-w-xl">
+                          {site.heroSubtitle}
+                        </p>
+                      </div>
+
+                      <div className="space-y-3 pt-1">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <span
+                            style={{ backgroundColor: d.accentColor, color: accentTextColor }}
+                            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full font-semibold text-xs shadow-sm"
+                          >
+                            {site.buttonText}
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </span>
+                          {site.secondaryButtonText?.trim() && (
+                            <span
+                              className="px-4 py-2.5 rounded-full font-semibold text-xs border opacity-85"
+                              style={{ borderColor: `${d.heroTextColor}40` }}
+                            >
+                              {site.secondaryButtonText}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3 text-[11px] opacity-75 pt-1">
+                          {(site.paymentMethods || []).slice(0, 2).map((pm) => (
+                            <span key={pm} className="inline-flex items-center gap-1 font-medium">
+                              <CheckCircle2 className="w-3 h-3" style={{ color: d.accentColor }} />
+                              {pm}
+                            </span>
+                          ))}
+                          {site.addressOrHours?.trim() && (
+                            <span className="inline-flex items-center gap-1 truncate max-w-[220px]">
+                              <MapPin className="w-3 h-3 shrink-0" style={{ color: d.accentColor }} />
+                              {site.addressOrHours}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Right Bento Media + Metric Stack */}
+                    <div className="flex flex-col gap-3 min-w-0">
+                      <div
+                        style={{
+                          backgroundColor: d.surfaceBg,
+                          borderColor: d.borderColor,
+                          color: d.textColor,
+                          height: `${heroImgPx}px`
+                        }}
+                        className={`${radiusClass} border overflow-hidden shadow-xs relative shrink-0`}
+                      >
+                        {site.heroImageDataUrl ? (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={site.heroImageDataUrl}
+                            alt={site.businessName || 'Portada'}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="w-full h-full p-4 flex flex-col justify-between bg-gradient-to-br from-black/[0.02] to-black/[0.06]">
+                            <span
+                              className="text-[10px] font-bold uppercase tracking-widest"
+                              style={{ color: d.accentColor }}
+                            >
+                              Escaparate digital
+                            </span>
+                            <p className="text-xs font-medium opacity-75">
+                              Imagen referencial de portada acorde a tu negocio.
+                            </p>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3 flex-1">
+                        <div
+                          style={{ backgroundColor: d.surfaceBg, borderColor: d.borderColor, color: d.textColor }}
+                          className={`${radiusClass} border p-3.5 flex flex-col justify-between text-left`}
+                        >
+                          <span className="text-[10px] font-bold uppercase tracking-wider opacity-60">
+                            Catálogo
+                          </span>
+                          <span className={`${headingFontClass} text-lg font-bold`} style={{ color: d.accentColor }}>
+                            {site.items.length} {site.itemPlural}
+                          </span>
+                        </div>
+                        <div
+                          style={{ backgroundColor: d.surfaceBg, borderColor: d.borderColor, color: d.textColor }}
+                          className={`${radiusClass} border p-3.5 flex flex-col justify-between text-left`}
+                        >
+                          <span className="text-[10px] font-bold uppercase tracking-wider opacity-60">
+                            Pedidos
+                          </span>
+                          <span className="text-xs font-bold leading-tight">
+                            Directo por WhatsApp
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )
+            }
 
             return (
               <div
@@ -217,27 +373,34 @@ export const SitePreviewCanvas: React.FC<SitePreviewCanvasProps> = ({
                 style={{
                   background: isCardHero ? d.pageBg : d.heroBg,
                   color: d.heroTextColor,
-                  borderColor: d.borderColor
+                  borderColor: d.borderColor,
+                  minHeight: dim?.heroHeightPx ? `${dim.heroHeightPx}px` : undefined
                 }}
-                className={`${spacingClass} border-b`}
+                className={`${spacingClass} border-b ${
+                  dim?.heroHeightPx ? 'flex flex-col justify-center' : ''
+                }`}
               >
                 <div
                   style={
                     isCardHero
                       ? { background: d.heroBg, color: d.heroTextColor, borderColor: d.borderColor }
+                      : isSplit
+                      ? {
+                          gridTemplateColumns: `${100 - mediaPct}% minmax(0, ${mediaPct}%)`
+                        }
                       : undefined
                   }
-                  className={`max-w-5xl mx-auto ${
+                  className={`w-full max-w-5xl mx-auto ${
                     isCardHero ? `${radiusClass} p-6 sm:p-8 border shadow-sm` : ''
                   } ${
                     isSplit
-                      ? 'grid grid-cols-12 gap-7 items-center text-left'
+                      ? 'grid gap-7 items-center text-left'
                       : isMinimal
                       ? 'text-left max-w-3xl'
                       : 'text-center max-w-3xl'
                   }`}
                 >
-                  <div className={isSplit ? 'col-span-7 space-y-4' : 'space-y-4'}>
+                  <div className="space-y-4">
                     {site.heroBadge?.trim() && (
                       <span
                         className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold tracking-wide border"
@@ -284,14 +447,18 @@ export const SitePreviewCanvas: React.FC<SitePreviewCanvasProps> = ({
                   </div>
 
                   {(isSplit || site.heroImageDataUrl) && !compact && (
-                    <div className={isSplit ? 'col-span-5' : 'mt-6'}>
+                    <div className={isSplit ? 'min-w-0' : 'mt-6'}>
                       {site.heroImageDataUrl ? (
                         /* eslint-disable-next-line @next/next/no-img-element */
                         <img
                           src={site.heroImageDataUrl}
                           alt="Portada"
-                          className={`w-full h-52 object-cover ${radiusClass} border shadow-md`}
-                          style={{ borderColor: d.borderColor }}
+                          referrerPolicy="no-referrer"
+                          className={`w-full object-cover ${radiusClass} border shadow-md`}
+                          style={{
+                            borderColor: d.borderColor,
+                            height: `${heroImgPx}px`
+                          }}
                         />
                       ) : (
                         <div
@@ -334,7 +501,12 @@ export const SitePreviewCanvas: React.FC<SitePreviewCanvasProps> = ({
             return (
               <div
                 key="highlights"
-                style={{ borderColor: d.borderColor }}
+                style={{
+                  borderColor: d.borderColor,
+                  minHeight: d.sectionDimensions?.highlightsHeightPx
+                    ? `${d.sectionDimensions.highlightsHeightPx}px`
+                    : undefined
+                }}
                 className="px-5 sm:px-8 py-5 border-b"
               >
                 <div className="max-w-5xl mx-auto grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -342,7 +514,7 @@ export const SitePreviewCanvas: React.FC<SitePreviewCanvasProps> = ({
                     <div
                       key={hl.id}
                       style={{ backgroundColor: d.surfaceBg, borderColor: d.borderColor }}
-                      className={`p-3.5 border ${radiusClass} flex items-start gap-3 text-left`}
+                      className={`p-4 border ${radiusClass} flex items-start gap-3 text-left`}
                     >
                       <div
                         className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
@@ -351,6 +523,9 @@ export const SitePreviewCanvas: React.FC<SitePreviewCanvasProps> = ({
                         <HighlightVectorIcon index={idx} color={d.accentColor} />
                       </div>
                       <div className="min-w-0">
+                        <span className="block text-[10px] font-bold uppercase tracking-wider opacity-50 mb-0.5">
+                          0{idx + 1}
+                        </span>
                         <span className="block text-xs font-bold">{hl.title}</span>
                         <span
                           className="block text-[11px] leading-snug mt-0.5 line-clamp-2"
@@ -368,7 +543,15 @@ export const SitePreviewCanvas: React.FC<SitePreviewCanvasProps> = ({
 
           if (sectionKey === 'catalog') {
             return (
-              <div key="catalog" className="px-5 sm:px-8 py-7 space-y-5">
+              <div
+                key="catalog"
+                style={{
+                  minHeight: d.sectionDimensions?.catalogHeightPx
+                    ? `${d.sectionDimensions.catalogHeightPx}px`
+                    : undefined
+                }}
+                className="px-5 sm:px-8 py-7 space-y-5"
+              >
                 <div className="max-w-5xl mx-auto space-y-4">
                   <div className="flex items-end justify-between gap-3 border-b pb-3" style={{ borderColor: d.borderColor }}>
                     <div>
@@ -479,7 +662,13 @@ export const SitePreviewCanvas: React.FC<SitePreviewCanvasProps> = ({
             return (
               <div key="story" className="px-5 sm:px-8 pb-6">
                 <div
-                  style={{ backgroundColor: d.surfaceBg, borderColor: d.borderColor }}
+                  style={{
+                    backgroundColor: d.surfaceBg,
+                    borderColor: d.borderColor,
+                    minHeight: d.sectionDimensions?.storyHeightPx
+                      ? `${d.sectionDimensions.storyHeightPx}px`
+                      : undefined
+                  }}
                   className={`max-w-5xl mx-auto p-5 border ${radiusClass} flex flex-col sm:flex-row gap-4 items-center text-left`}
                 >
                   {site.storyImageDataUrl && (
@@ -487,6 +676,7 @@ export const SitePreviewCanvas: React.FC<SitePreviewCanvasProps> = ({
                     <img
                       src={site.storyImageDataUrl}
                       alt={site.storyTitle}
+                      referrerPolicy="no-referrer"
                       className={`w-24 h-24 object-cover ${radiusClass} shrink-0 border`}
                       style={{ borderColor: d.borderColor }}
                     />

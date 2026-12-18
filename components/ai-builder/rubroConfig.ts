@@ -77,6 +77,113 @@ export const GALLERY_ICONS: { id: string; label: string; image: string }[] = [
   { id: 'paquete-servicio', label: 'Pack', image: 'illustration:paquete-servicio' }
 ]
 
+export interface SaaspoDesignPreset {
+  id: string
+  name: string
+  tagline: string
+  design: Partial<DesignTokens>
+  promoBgColor?: string
+}
+
+export const SAASPO_DESIGN_PRESETS: SaaspoDesignPreset[] = [
+  {
+    id: 'bento-studio',
+    name: 'Bento Editorial',
+    tagline: 'Estilo Saaspo con grilla asimétrica, bordes finos y aire cálido',
+    promoBgColor: '#1c1917',
+    design: {
+      pageBg: '#faf9f6',
+      surfaceBg: '#ffffff',
+      navbarBg: '#ffffff',
+      navbarTextColor: '#1c1917',
+      heroBg: 'linear-gradient(145deg, #faf8f3 0%, #f3efe6 55%, #ede6d8 100%)',
+      heroTextColor: '#1c1917',
+      textColor: '#1c1917',
+      mutedTextColor: '#57534e',
+      accentColor: '#b45309',
+      borderColor: '#e5dfd5',
+      fontStyle: 'serif',
+      heroLayout: 'bento-hero',
+      catalogLayout: 'grid-2',
+      cardRadius: 'rounded',
+      cardStyle: 'elevated',
+      sectionSpacing: 'airy'
+    }
+  },
+  {
+    id: 'saas-noir',
+    name: 'Noir Moderno',
+    tagline: 'Inspirado en landings dark-mode de alto contraste con acento esmeralda',
+    promoBgColor: '#059669',
+    design: {
+      pageBg: '#09090b',
+      surfaceBg: '#18181b',
+      navbarBg: '#09090b',
+      navbarTextColor: '#fafafa',
+      heroBg: 'linear-gradient(140deg, #09090b 0%, #18181b 55%, #064e3b 100%)',
+      heroTextColor: '#fafafa',
+      textColor: '#fafafa',
+      mutedTextColor: '#a1a1aa',
+      accentColor: '#10b981',
+      borderColor: '#27272a',
+      fontStyle: 'display',
+      heroLayout: 'bento-hero',
+      catalogLayout: 'grid-2',
+      cardRadius: 'rounded',
+      cardStyle: 'outlined',
+      sectionSpacing: 'airy'
+    }
+  },
+  {
+    id: 'swiss-minimal',
+    name: 'Minimal Suizo',
+    tagline: 'Superficie limpia ultra legible, grilla precisa y foco comercial',
+    promoBgColor: '#1d4ed8',
+    design: {
+      pageBg: '#f8fafc',
+      surfaceBg: '#ffffff',
+      navbarBg: '#ffffff',
+      navbarTextColor: '#0f172a',
+      heroBg: 'linear-gradient(180deg, #ffffff 0%, #eff6ff 100%)',
+      heroTextColor: '#0f172a',
+      textColor: '#0f172a',
+      mutedTextColor: '#475569',
+      accentColor: '#1d4ed8',
+      borderColor: '#e2e8f0',
+      fontStyle: 'sans',
+      heroLayout: 'centered',
+      catalogLayout: 'grid-3',
+      cardRadius: 'medium',
+      cardStyle: 'outlined',
+      sectionSpacing: 'normal'
+    }
+  },
+  {
+    id: 'botanical-craft',
+    name: 'Estudio Botánico',
+    tagline: 'Tonos salvia y cremas suaves para marcas artesanales y bienestar',
+    promoBgColor: '#0f766e',
+    design: {
+      pageBg: '#f4f7f5',
+      surfaceBg: '#ffffff',
+      navbarBg: '#ffffff',
+      navbarTextColor: '#132a24',
+      heroBg: 'linear-gradient(135deg, #ecfdf5 0%, #f4f7f5 60%, #e6f4ef 100%)',
+      heroTextColor: '#132a24',
+      textColor: '#132a24',
+      mutedTextColor: '#4a655e',
+      accentColor: '#0f766e',
+      borderColor: '#d1e3dc',
+      fontStyle: 'serif',
+      heroLayout: 'split-left',
+      catalogLayout: 'showcase',
+      cardRadius: 'rounded',
+      cardStyle: 'soft',
+      sectionSpacing: 'airy'
+    }
+  }
+]
+
 export function createDefaultDesignTokens(): DesignTokens {
   return {
     pageBg: '#faf9f6',
@@ -91,7 +198,7 @@ export function createDefaultDesignTokens(): DesignTokens {
     borderColor: '#e7e5e0',
     fontStyle: 'serif',
     fontScale: 'normal',
-    heroLayout: 'split-left',
+    heroLayout: 'bento-hero',
     catalogLayout: 'grid-2',
     cardRadius: 'rounded',
     cardStyle: 'elevated',

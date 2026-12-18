@@ -18,7 +18,12 @@ const MAX_VERSION_NODES = 40
 export function cloneBranchSite(branch: BranchSiteState): BranchSiteState {
   return {
     ...branch,
-    design: { ...branch.design },
+    design: {
+      ...branch.design,
+      sectionDimensions: branch.design.sectionDimensions
+        ? { ...branch.design.sectionDimensions }
+        : undefined
+    },
     sectionOrder: [...branch.sectionOrder],
     hiddenSections: [...branch.hiddenSections],
     categories: [...branch.categories],

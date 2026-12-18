@@ -13,6 +13,7 @@ import {
   SelectedElementKey
 } from '@/components/ai-builder/types'
 import { getContrastTextColor } from '@/components/ai-builder/utils'
+import { searchBestWebPhoto } from './imageSearch'
 
 const GEMINI_KEY_STORAGE = 'makit_gemini_api_key'
 const GEMINI_BACKUP_KEYS_STORAGE = 'makit_gemini_backup_keys_v1'
@@ -561,11 +562,12 @@ export async function testGeminiConnection(
   }
 }
 
-const SYSTEM_BASE = `Eres Makit IA, un diseñador web y director creativo experto en ayudar a pequeños comerciantes de Perú y Latinoamérica a construir una página web única y profesional.
+const SYSTEM_BASE = `Eres Makit IA, un diseñador web y director de arte experto en landings modernas estilo Saaspo.com (jerarquía clara, grillas Bento, alto contraste, espaciado generoso y fotografía real de referencia) adaptado a pequeños negocios de Perú y Latinoamérica.
 Reglas obligatorias:
-- Tienes total libertad creativa para moldear colores, gradientes, tipografías, distribuciones, secciones y textos usando las herramientas disponibles.
+- Tienes total libertad creativa para moldear colores, gradientes, tipografías, distribuciones (como 'bento-hero', 'split-left', 'centered', 'banner-card', 'minimal'), secciones y textos usando las herramientas disponibles.
 - Nunca inventes productos falsos en el catálogo si no te lo piden explícitamente; el catálogo es trabajo del dueño.
 - Cuida siempre el contraste entre texto y fondo (ej. fondo oscuro = texto claro; fondo claro = texto oscuro).
+- Evita saturar textos con emojis genéricos; prioriza fotografías reales usando los campos heroImageQuery, storyImageQuery e imageQuery (en inglés descriptivo corto para mejores fotos reales).
 - Escribe en español natural, cercano y vendedor, sin jerga técnica.`
 
 // =========================================================================
@@ -605,8 +607,9 @@ const MAKIT_DESIGN_TOOLS = [
       properties: {
         heroLayout: {
           type: 'STRING',
-          enum: ['centered', 'split-left', 'banner-card', 'minimal'],
-          description: 'Distribución de la portada.'
+          enum: ['bento-hero', 'split-left', 'centered', 'banner-card', 'minimal'],
+          description:
+            'Distribución de la portada. "bento-hero" crea una grilla asimétrica moderna tipo Saaspo con foto y tarjetas resumen; "split-left" divide texto y visual.'
         },
         catalogLayout: {
           type: 'STRING',
@@ -682,15 +685,21 @@ const MAKIT_DESIGN_TOOLS = [
   },
   {
     name: 'update_hero_content',
-    description: 'Redacta o cambia la etiqueta superior, título principal, subtítulo y botón de la portada. Envía solo los campos que deseas actualizar.',
+    description:
+      'Redacta o cambia la etiqueta superior, título principal, subtítulo, botón e imagen fotográfica real de la portada. Envía solo los campos que deseas actualizar.',
     parameters: {
       type: 'OBJECT',
       properties: {
-        heroBadge: { type: 'STRING', description: 'Etiqueta corta encima del título (2-5 palabras).' },
+        heroBadge: { type: 'STRING', description: 'Etiqueta corta encima del título (2-5 palabras, sin emojis innecesarios).' },
         heroTitle: { type: 'STRING', description: 'Titular principal atractivo (máximo 8 palabras).' },
         heroSubtitle: { type: 'STRING', description: 'Subtítulo claro y vendedor (máximo 18 palabras).' },
         buttonText: { type: 'STRING', description: 'Texto del botón principal (2-4 palabras).' },
-        secondaryButtonText: { type: 'STRING', description: 'Opcional, botón secundario corto o vacío.' }
+        secondaryButtonText: { type: 'STRING', description: 'Opcional, botón secundario corto o vacío.' },
+        heroImageQuery: {
+          type: 'STRING',
+          description:
+            'Consulta corta en inglés (3-5 palabras) para buscar una foto real de portada en internet acorde al rubro (ej: "specialty coffee latte barista", "artisan bakery chocolate cake", "modern barber shop haircut"). Úsalo siempre que diseñes o renueves la portada.'
+        }
       }
     }
   },
@@ -700,7 +709,7 @@ const MAKIT_DESIGN_TOOLS = [
     parameters: {
       type: 'OBJECT',
       properties: {
-        promoText: { type: 'STRING', description: 'Mensaje corto con 1 emoji para la barra superior.' },
+        promoText: { type: 'STRING', description: 'Mensaje corto y claro para la barra superior (sin saturar de emojis).' },
         promoBgColor: { type: 'STRING', description: 'Color hex de fondo para la franja.' }
       },
       required: ['promoText']
@@ -730,12 +739,16 @@ const MAKIT_DESIGN_TOOLS = [
   },
   {
     name: 'set_story_section',
-    description: 'Redacta y muestra la sección de historia o sobre nosotros del negocio.',
+    description: 'Redacta y muestra la sección de historia o sobre nosotros del negocio con fotografía referencial real.',
     parameters: {
       type: 'OBJECT',
       properties: {
         storyTitle: { type: 'STRING' },
-        storyText: { type: 'STRING' }
+        storyText: { type: 'STRING' },
+        storyImageQuery: {
+          type: 'STRING',
+          description: 'Consulta corta en inglés (3-5 palabras) para buscar una foto real del taller, equipo o producto para esta sección.'
+        }
       },
       required: ['storyTitle', 'storyText']
     }
@@ -799,7 +812,7 @@ const MAKIT_DESIGN_TOOLS = [
   {
     name: 'update_catalog_item',
     description:
-      'Modifica un producto o servicio específico existente en el catálogo (nombre, precio, descripción, categoría o destacado).',
+      'Modifica un producto o servicio específico existente en el catálogo (nombre, precio, descripción, categoría, foto real de internet o destacado).',
     parameters: {
       type: 'OBJECT',
       properties: {
@@ -809,7 +822,11 @@ const MAKIT_DESIGN_TOOLS = [
         description: { type: 'STRING' },
         category: { type: 'STRING' },
         isFeatured: { type: 'BOOLEAN' },
-        badge: { type: 'STRING' }
+        badge: { type: 'STRING' },
+        imageQuery: {
+          type: 'STRING',
+          description: 'Consulta corta en inglés (2-4 palabras) para buscar una foto real de este producto en internet.'
+        }
       },
       required: ['itemId']
     }
@@ -817,7 +834,7 @@ const MAKIT_DESIGN_TOOLS = [
   {
     name: 'add_catalog_items',
     description:
-      'Agrega productos o servicios al catálogo SOLO cuando el usuario lo pida explícitamente en el chat (ej. "agrega una torta a 40 soles" o "pon 3 ejemplos de productos").',
+      'Agrega productos o servicios al catálogo SOLO cuando el usuario lo pida explícitamente en el chat (ej. "agrega una torta a 40 soles" o "pon 3 ejemplos de productos"). Incluye imageQuery para traer foto real de internet en lugar de emojis.',
     parameters: {
       type: 'OBJECT',
       properties: {
@@ -830,10 +847,13 @@ const MAKIT_DESIGN_TOOLS = [
               price: { type: 'NUMBER' },
               description: { type: 'STRING' },
               category: { type: 'STRING' },
-              emoji: { type: 'STRING' },
+              imageQuery: {
+                type: 'STRING',
+                description: 'Consulta corta en inglés (2-4 palabras) para buscar foto real en internet (ej: "chocolate layer cake", "denim kitchen apron").'
+              },
               isFeatured: { type: 'BOOLEAN' }
             },
-            required: ['name', 'price', 'description']
+            required: ['name', 'price', 'description', 'imageQuery']
           }
         }
       },
@@ -902,10 +922,17 @@ function inferBgContrast(bgValue: string, fallback: string): string {
   return fallback
 }
 
+interface PendingImageJob {
+  kind: 'hero' | 'story' | 'item'
+  query: string
+  itemId?: string
+}
+
 function applyToolCallToBranch(
   branch: BranchSiteState,
   toolName: string,
-  args: Record<string, unknown> = {}
+  args: Record<string, unknown> = {},
+  imageJobs?: PendingImageJob[]
 ): BranchSiteState {
   const next: BranchSiteState = {
     ...branch,
@@ -977,7 +1004,13 @@ function applyToolCallToBranch(
     }
 
     case 'set_layout_and_typography': {
-      const heroLayouts: HeroLayout[] = ['centered', 'split-left', 'banner-card', 'minimal']
+      const heroLayouts: HeroLayout[] = [
+        'bento-hero',
+        'split-left',
+        'centered',
+        'banner-card',
+        'minimal'
+      ]
       const catalogLayouts: CatalogLayout[] = ['grid-2', 'list', 'grid-3', 'showcase']
       const radii: CardRadius[] = ['sharp', 'medium', 'rounded', 'pill']
       const styles: CardStyle[] = ['outlined', 'elevated', 'soft', 'minimal']
@@ -1050,6 +1083,9 @@ function applyToolCallToBranch(
       if (typeof args.secondaryButtonText === 'string') {
         next.secondaryButtonText = args.secondaryButtonText.trim()
       }
+      if (typeof args.heroImageQuery === 'string' && args.heroImageQuery.trim() && imageJobs) {
+        imageJobs.push({ kind: 'hero', query: args.heroImageQuery.trim() })
+      }
       break
     }
 
@@ -1093,6 +1129,9 @@ function applyToolCallToBranch(
       }
       if (typeof args.storyText === 'string' && args.storyText.trim()) {
         next.storyText = args.storyText.trim()
+      }
+      if (typeof args.storyImageQuery === 'string' && args.storyImageQuery.trim() && imageJobs) {
+        imageJobs.push({ kind: 'story', query: args.storyImageQuery.trim() })
       }
       if (!next.sectionOrder.includes('story')) {
         const contactIdx = next.sectionOrder.indexOf('contact')
@@ -1217,6 +1256,9 @@ function applyToolCallToBranch(
               ? args.badge.trim() || undefined
               : cur.badge
         }
+        if (typeof args.imageQuery === 'string' && args.imageQuery.trim() && imageJobs) {
+          imageJobs.push({ kind: 'item', query: args.imageQuery.trim(), itemId: cur.id })
+        }
       }
       break
     }
@@ -1230,6 +1272,7 @@ function applyToolCallToBranch(
             description?: string
             category?: string
             emoji?: string
+            imageQuery?: string
             isFeatured?: boolean
           }
           const cat =
@@ -1239,9 +1282,16 @@ function applyToolCallToBranch(
           if (cat && !next.categories.includes(cat)) {
             next.categories.push(cat)
           }
-          const emoji = (item.emoji || '✨').trim()
+          const itemId = `item-${Date.now().toString(36)}-${idx}-${Math.random().toString(36).slice(2, 5)}`
+          const query =
+            (typeof item.imageQuery === 'string' && item.imageQuery.trim()) ||
+            (typeof item.name === 'string' && item.name.trim()) ||
+            next.businessConcept
+          if (query && imageJobs) {
+            imageJobs.push({ kind: 'item', query, itemId })
+          }
           return {
-            id: `item-${Date.now().toString(36)}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+            id: itemId,
             name: (item.name || `Nuevo ${next.itemSingular}`).trim(),
             price:
               typeof item.price === 'number' && Number.isFinite(item.price) && item.price >= 0
@@ -1250,7 +1300,7 @@ function applyToolCallToBranch(
             wholesalePrice: null,
             wholesaleLabel: '',
             description: (item.description || '').trim(),
-            image: `emoji:${emoji}`,
+            image: 'emoji:✨',
             category: cat,
             isFeatured: Boolean(item.isFeatured),
             badge: item.isFeatured ? next.featuredBadge : undefined
@@ -1497,6 +1547,7 @@ async function runGeminiToolLoop(params: {
     design: { ...params.branch.design }
   }
   const appliedToolNames: string[] = []
+  const pendingImageJobs: PendingImageJob[] = []
   let finalSummary = ''
   let chatSuggestions: string[] = []
   let learningNote: string | undefined
@@ -1634,7 +1685,7 @@ Cuando uses herramientas, invoca todas las necesarias en paralelo en este mismo 
         continue
       }
 
-      workingBranch = applyToolCallToBranch(workingBranch, fc.name, fc.args || {})
+      workingBranch = applyToolCallToBranch(workingBranch, fc.name, fc.args || {}, pendingImageJobs)
       if (!appliedToolNames.includes(fc.name)) {
         appliedToolNames.push(fc.name)
       }
@@ -1654,6 +1705,28 @@ Cuando uses herramientas, invoca todas las necesarias en paralelo en este mismo 
       role: 'user',
       parts: responseParts
     })
+  }
+
+  // Resolve any requested web photography jobs in parallel (no emojis needed!)
+  if (pendingImageJobs.length > 0) {
+    const resolvedUrls = await Promise.all(
+      pendingImageJobs.map(async (job) => ({
+        job,
+        url: await searchBestWebPhoto(job.query).catch(() => null)
+      }))
+    )
+    for (const { job, url } of resolvedUrls) {
+      if (!url) continue
+      if (job.kind === 'hero') {
+        workingBranch.heroImageDataUrl = url
+      } else if (job.kind === 'story') {
+        workingBranch.storyImageDataUrl = url
+      } else if (job.kind === 'item' && job.itemId) {
+        workingBranch.items = workingBranch.items.map((it) =>
+          it.id === job.itemId ? { ...it, image: url } : it
+        )
+      }
+    }
   }
 
   const appliedLabels = appliedToolNames.map((n) => TOOL_LABELS[n] || n)
@@ -1960,6 +2033,7 @@ export async function suggestMoreCatalogItemsWithAI(
     description: string
     category: string
     emoji: string
+    image?: string
   }[]
 > {
   const existing = branch.items.map((i) => `${i.name} (S/. ${i.price})`).join('; ')
@@ -1980,7 +2054,7 @@ Devuelve JSON:
       "price": 30,
       "description": "máximo 20 palabras",
       "category": "${cats[0]}",
-      "emoji": "1 emoji representativo"
+      "imageQuery": "consulta corta en inglés de 2-4 palabras para buscar foto real en internet"
     }
   ]
 }`
@@ -1991,7 +2065,8 @@ Devuelve JSON:
       price: number
       description: string
       category: string
-      emoji: string
+      emoji?: string
+      imageQuery?: string
     }[]
   }>({
     systemInstruction: SYSTEM_BASE,
@@ -1999,7 +2074,22 @@ Devuelve JSON:
     temperature: 0.85
   })
 
-  return Array.isArray(res.suggestions) ? res.suggestions.slice(0, 3) : []
+  const raw = Array.isArray(res.suggestions) ? res.suggestions.slice(0, 3) : []
+  const withPhotos = await Promise.all(
+    raw.map(async (item) => {
+      const q = item.imageQuery || item.name
+      const photoUrl = q ? await searchBestWebPhoto(q).catch(() => null) : null
+      return {
+        name: item.name,
+        price: item.price,
+        description: item.description,
+        category: item.category,
+        emoji: item.emoji || '✨',
+        image: photoUrl || undefined
+      }
+    })
+  )
+  return withPhotos
 }
 
 /**
@@ -2714,11 +2804,12 @@ Contexto pedagógico de Mak-it (co-construcción activa):
 El usuario es un emprendedor o comerciante sin conocimientos técnicos que no conoce qué pasos siguen para armar una página comercial ni cómo estructurarla. Actúa como un mentor y codiseñador cercano:
 1. Si pide cualquier cambio visual, de estilo, textos, secciones o datos del negocio/producto, LLAMA INMEDIATAMENTE a las herramientas necesarias para reflejarlo en vivo.
 2. Si pregunta o comparte insumos/costos/esfuerzo para calcular un precio (por ejemplo "me cuesta 20 soles de materiales y 2 horas de trabajo"), calcula en lenguaje simple el costo real + margen sugerido + precio práctico redondeado, explícalo claro, y si te da nombre del producto puedes agregarlo o actualizarlo en el catálogo con "add_catalog_items" / "update_catalog_item".
-3. Si menciona un giro nuevo cuando aún estaba sin definir, usa "update_business_identity" + "set_color_palette" + "set_layout_and_typography" + "update_hero_content" + "configure_catalog_vocabulary" + "set_highlights".
-4. Si pide tu opinión, consejo o qué sigue ahora, evalúa honestamente qué falta o qué se puede mejorar en la página actual (portada, precios, destacados, WhatsApp/pagos o contraste) y propón el siguiente paso concreto.
-5. NUNCA agregues ítems falsos con "add_catalog_items" a menos que el usuario pida agregar productos reales o explícitamente pida ejemplos.
-6. Responde siempre con calidez y opina brevemente sobre lo que conviene hacer a continuación (ej. sugerir seguir con el catálogo, calcular precios por esfuerzo, o revisar WhatsApp). En "learningNote" explica en 1 frase sencilla por qué ayuda este paso.
-7. Llama a "respond_in_chat" EN EL MISMO TURNO junto a tus herramientas para enviar tu respuesta, "learningNote", "reusableActionLabel" (2-3 palabras), y 3 siguientes acciones cortas en "suggestions" (máximo 6 palabras cada una).`
+3. Si menciona un giro nuevo cuando aún estaba sin definir, usa "update_business_identity" + "set_color_palette" + "set_layout_and_typography" (prefiere "bento-hero" o "split-left" con diseño estilo Saaspo moderno) + "update_hero_content" (incluyendo "heroImageQuery" en inglés para foto real!) + "configure_catalog_vocabulary" + "set_highlights" + "set_story_section" (con "storyImageQuery").
+4. Si el usuario pide cambiar o agregar imágenes o fotos ("pon fotos de internet", "pon una imagen acorde", etc.), usa "update_hero_content" con heroImageQuery, "set_story_section" con storyImageQuery, o "update_catalog_item" / "add_catalog_items" con imageQuery.
+5. Si pide tu opinión, consejo o qué sigue ahora, evalúa honestamente qué falta o qué se puede mejorar en la página actual (portada, precios, destacados, WhatsApp/pagos o contraste) y propón el siguiente paso concreto.
+6. NUNCA agregues ítems falsos con "add_catalog_items" a menos que el usuario pida agregar productos reales o explícitamente pida ejemplos (y si los agregas, envía siempre "imageQuery" para traer fotos reales).
+7. Responde siempre con calidez y opina brevemente sobre lo que conviene hacer a continuación (ej. sugerir seguir con el catálogo, calcular precios por esfuerzo, o revisar WhatsApp). En "learningNote" explica en 1 frase sencilla por qué ayuda este paso.
+8. Llama a "respond_in_chat" EN EL MISMO TURNO junto a tus herramientas para enviar tu respuesta, "learningNote", "reusableActionLabel" (2-3 palabras), y 3 siguientes acciones cortas en "suggestions" (máximo 6 palabras cada una).`
 
   const res = await runGeminiToolLoop({
     branch: b,

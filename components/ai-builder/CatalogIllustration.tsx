@@ -1,6 +1,7 @@
 'use client'
 
-import React from 'react'
+import React, { useEffect, useState } from 'react'
+import { ShoppingBag } from 'lucide-react'
 
 interface CatalogIllustrationProps {
   image: string
@@ -13,26 +14,45 @@ export const CatalogIllustration: React.FC<CatalogIllustrationProps> = ({
   alt = 'Producto',
   className = 'w-16 h-16'
 }) => {
-  // Uploaded Data URL or external URL
-  if (image && (image.startsWith('data:image/') || image.startsWith('http'))) {
+  const [imgFailed, setImgFailed] = useState(false)
+
+  useEffect(() => {
+    setImgFailed(false)
+  }, [image])
+
+  // Uploaded Data URL or fetched internet photograph URL
+  if (image && (image.startsWith('data:image/') || image.startsWith('http')) && !imgFailed) {
     return (
-      <div className={`relative overflow-hidden rounded-xl bg-slate-100 border border-slate-200 shrink-0 ${className}`}>
+      <div className={`relative overflow-hidden rounded-xl bg-stone-100 border border-stone-200 shrink-0 ${className}`}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={image}
           alt={alt}
+          referrerPolicy="no-referrer"
+          onError={() => setImgFailed(true)}
           className="w-full h-full object-cover"
         />
       </div>
     )
   }
 
-  // Emoji icon card (supports open niches)
-  if (image && image.startsWith('emoji:')) {
+  // Fallback or empty icon placeholder: crisp minimal vector frame instead of generic emojis
+  if (!image || image === 'emoji:✨' || imgFailed) {
+    return (
+      <div
+        className={`relative flex items-center justify-center rounded-xl bg-stone-100/90 border border-stone-200/80 text-stone-400 shrink-0 select-none ${className}`}
+      >
+        <ShoppingBag className="w-5 h-5" strokeWidth={1.6} />
+      </div>
+    )
+  }
+
+  // Explicit icon badge (if user specifically picked an icon from picker)
+  if (image.startsWith('emoji:')) {
     const emoji = image.replace('emoji:', '').trim() || '✨'
     return (
       <div
-        className={`relative flex items-center justify-center rounded-xl bg-slate-100/90 border border-slate-200 shrink-0 select-none ${className}`}
+        className={`relative flex items-center justify-center rounded-xl bg-stone-100/90 border border-stone-200 shrink-0 select-none ${className}`}
       >
         <span className="text-2xl sm:text-3xl leading-none">{emoji}</span>
       </div>
